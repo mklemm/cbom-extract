@@ -41,7 +41,7 @@ Both plugins run in the build tool's JVM (Java 25 or newer is required for the s
 ./gradlew publishAllPublicationsToLocalBuildRepository
 ```
 
-This publishes the plugins, Gradle plugin marker and shared libraries to `build/repository` in this checkout, without writing to the user's Maven local repository or to any remote repository. Coordinates use group `net.codsup.cbom` and version `0.1.0-SNAPSHOT` by default (override with `-PcbomVersion=...`). Alternatively, explicitly run `./gradlew publishToMavenLocal` if you want to use your Maven local repository.
+This publishes the plugins, Gradle plugin marker and shared libraries to `build/repository` in this checkout, without writing to the user's Maven local repository or to any remote repository. Coordinates use group `net.codesup.cbom` and version `0.1.0-SNAPSHOT` by default (override with `-PcbomVersion=...`). Alternatively, explicitly run `./gradlew publishToMavenLocal` if you want to use your Maven local repository.
 
 ### Gradle
 
@@ -62,7 +62,7 @@ In `build.gradle.kts` of the Java or Kotlin/JVM module:
 ```kotlin
 plugins {
     java
-    id("net.codsup.cbom") version "0.1.0-SNAPSHOT"
+    id("net.codesup.cbom") version "0.1.0-SNAPSHOT"
 }
 
 group = "com.example"
@@ -102,7 +102,7 @@ Add the plugin repository and plugin declaration to the consuming project's POM 
 <build>
     <plugins>
         <plugin>
-            <groupId>net.codsup.cbom</groupId>
+            <groupId>net.codesup.cbom</groupId>
             <artifactId>cbom-extract-maven-plugin</artifactId>
             <version>0.1.0-SNAPSHOT</version>
             <configuration>
@@ -125,7 +125,7 @@ mvn compile cbom:generate
 CBOMKIT_BASE_URL=https://cbomkit.example.org mvn cbom:upload
 ```
 
-The fully qualified goal names are `net.codsup.cbom:cbom-extract-maven-plugin:0.1.0-SNAPSHOT:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
+The fully qualified goal names are `net.codesup.cbom:cbom-extract-maven-plugin:0.1.0-SNAPSHOT:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
 
 ### Configuration and provenance
 
@@ -148,7 +148,7 @@ The adapters record component GAV, artifact SHA-256, classpath role and PURL whe
 | `interproceduralMaxDepth`, `interproceduralMaxRecursiveVisits`, `interproceduralMaxDispatchTargets` | 6 call edges, 4 visits per declaration, 8 dispatch bodies; bounded ranges 1–16, 1–16, 1–8 |
 | `resolveConfiguration`, `analysisSystemProperties` | `false`, empty map; opt in to classpath properties and explicitly supplied system-property candidates |
 
-Gradle's file-collection settings accept paths via e.g. `providedArtifacts.from(files("server/crypto.jar"))` and `additionalApiJars.from(files("server/crypto.jar"))`. In Maven, use list XML items such as `<providedArtifacts><artifact>${project.basedir}/server/crypto.jar</artifact></providedArtifacts>` and `<additionalApiJars><jar>...</jar></additionalApiJars>`. Scalar Maven options can also be set with `-Dcbom.<name>=<value>`. Set Gradle's cache mode with `cacheMode.set(net.codsup.cbom.cache.CacheMode.BYPASS)` or Maven's with `-Dcbom.cacheMode=BYPASS` to avoid cached analysis.
+Gradle's file-collection settings accept paths via e.g. `providedArtifacts.from(files("server/crypto.jar"))` and `additionalApiJars.from(files("server/crypto.jar"))`. In Maven, use list XML items such as `<providedArtifacts><artifact>${project.basedir}/server/crypto.jar</artifact></providedArtifacts>` and `<additionalApiJars><jar>...</jar></additionalApiJars>`. Scalar Maven options can also be set with `-Dcbom.<name>=<value>`. Set Gradle's cache mode with `cacheMode.set(net.codesup.cbom.cache.CacheMode.BYPASS)` or Maven's with `-Dcbom.cacheMode=BYPASS` to avoid cached analysis.
 
 Both upload operations read the existing configured output file or an override via `CBOMKIT_CBOM_FILE` (relative paths are resolved against the module directory). They share the environment variables and validation/authentication/retry policy described below. If the application does not have a versioned PURL, supply `CBOMKIT_PROJECT_IDENTIFIER` explicitly. No secrets are build configuration properties. No Mnemosyne server is contacted during generation or ordinary builds; integration tests use only a loopback mock. Build-tool offline switches limit dependency resolution, not an explicitly requested upload.
 
@@ -159,8 +159,8 @@ Limitations: this increment supports ordinary JVM source sets and Maven project 
 Maven, Gradle, or another caller supplies an explicit ordered list of compiled class directories and JARs. No dependency resolution or class loading happens in the scanner. Use optional component metadata from the build tool rather than parsing coordinates from filenames.
 
 ```kotlin
-import net.codsup.cbom.analysis.*
-import net.codsup.cbom.scanner.*
+import net.codesup.cbom.analysis.*
+import net.codesup.cbom.scanner.*
 import java.nio.file.Path
 
 val classpath = Classpath(
@@ -289,7 +289,7 @@ Limitations: the rule sets are curated, not exhaustive. Tink keysets loaded at r
 The phase-specific test suite compiles synthetic Java against the resolved real library JARs, scans without executing it, checks the exact public declarations of all six new packs, exercises unknown inputs/alternatives and non-secret provenance, verifies cross-pack deduplication and cache reuse, and validates the export against CycloneDX 1.7:
 
 ```shell
-./gradlew :classpath-scanner:test --tests 'net.codsup.cbom.scanner.Phase9RulePackTest'
+./gradlew :classpath-scanner:test --tests 'net.codesup.cbom.scanner.Phase9RulePackTest'
 ```
 
 ### Receiver state and data flow
@@ -316,8 +316,8 @@ This baseline is intraprocedural may-analysis of referenced usage, not a proof o
 Enable the optional analysis with the existing classpath/boundary API:
 
 ```kotlin
-import net.codsup.cbom.analysis.InterproceduralOptions
-import net.codsup.cbom.scanner.AnalysisBoundary
+import net.codesup.cbom.analysis.InterproceduralOptions
+import net.codesup.cbom.scanner.AnalysisBoundary
 
 val plan = CryptoLibraryIdentification.identify(
     classpath,
@@ -379,10 +379,10 @@ Optional source JARs could improve future rule authoring and name enrichment: ma
 The standalone `cyclonedx-export` module generates [CycloneDX 1.7 JSON](https://cyclonedx.org/docs/1.7/json/) using the pinned `cyclonedx-core-java` 13.1.0 library and validates against its bundled 1.7.1 schema and registry subschemas, without accessing the network. The public API consumes the normalized inventory and artifact provenance, independent of Gradle, Maven, ASM or Mnemosyne.
 
 ```kotlin
-import net.codsup.cbom.analysis.ComponentIdentity
-import net.codsup.cbom.export.CbomExportInput
-import net.codsup.cbom.export.CycloneDxExporter
-import net.codsup.cbom.export.ExportDiagnostic
+import net.codesup.cbom.analysis.ComponentIdentity
+import net.codesup.cbom.export.CbomExportInput
+import net.codesup.cbom.export.CycloneDxExporter
+import net.codesup.cbom.export.ExportDiagnostic
 
 // result is a ScanResult from ClasspathScanner.
 val input = CbomExportInput(
@@ -400,7 +400,7 @@ Known, alternative and partial candidate algorithms become distinct, deduplicate
 
 ### Evidence and uncertainty contract
 
-All additional evidence uses ordinary CycloneDX string-valued properties with the prefix `net.codsup.cbom:`. JSON-valued properties contain a JSON object or array encoded as the property value. Names can repeat, so consumers should collect all properties with the relevant name.
+All additional evidence uses ordinary CycloneDX string-valued properties with the prefix `net.codesup.cbom:`. JSON-valued properties contain a JSON object or array encoded as the property value. Names can repeat, so consumers should collect all properties with the relevant name.
 
 | Property | Location and value |
 |---|---|
@@ -475,9 +475,9 @@ The upstream OpenAPI document does not prescribe an upload authentication scheme
 ### Library API
 
 ```kotlin
-import net.codsup.cbom.client.MnemosyneClient
-import net.codsup.cbom.client.MnemosyneConfig
-import net.codsup.cbom.client.UploadAuthentication
+import net.codesup.cbom.client.MnemosyneClient
+import net.codesup.cbom.client.MnemosyneConfig
+import net.codesup.cbom.client.UploadAuthentication
 import java.net.URI
 import java.nio.file.Path
 
@@ -505,8 +505,8 @@ The mock integration tests run an ephemeral local HTTP server and verify the exa
 Caching is optional and disabled by default. Give the scanner a local cache directory to reuse evidence across builds and processes:
 
 ```kotlin
-import net.codsup.cbom.cache.*
-import net.codsup.cbom.scanner.ClasspathScanner
+import net.codesup.cbom.cache.*
+import net.codesup.cbom.scanner.ClasspathScanner
 import java.nio.file.Path
 
 val cache = PersistentAnalysisCache(Path.of("build/cbom-cache"))

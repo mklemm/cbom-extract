@@ -1,6 +1,6 @@
 // All modules have stable coordinates so both build adapters can be consumed from a Maven repository.
 allprojects {
-    group = "net.codsup.cbom"
+    group = "net.codesup.cbom"
     version = providers.gradleProperty("cbomVersion").getOrElse("0.1.0-SNAPSHOT").also {
         require(it.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid CBOM publication version" }
     }

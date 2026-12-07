@@ -26,13 +26,13 @@ dependencies {
 
 // Package the additional public API separately from its callers, just like a binary dependency.
 tasks.jar {
-    exclude("net/codsup/cbom/fixture/extension/**")
+    exclude("net/codesup/cbom/fixture/extension/**")
 }
 
 val extensionJar = tasks.register<Jar>("extensionJar") {
     archiveClassifier.set("extension")
     from(sourceSets.main.get().output)
-    include("net/codsup/cbom/fixture/extension/**")
+    include("net/codesup/cbom/fixture/extension/**")
 }
 
 configurations.create("extensionJar") {

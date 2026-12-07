@@ -3,7 +3,7 @@
 <plugin>
   <name>CBOM Extract Maven Plugin</name>
   <description>Generate a JVM cryptographic bill of materials, or explicitly upload an existing CBOM.</description>
-  <groupId>net.codsup.cbom</groupId>
+  <groupId>net.codesup.cbom</groupId>
   <artifactId>cbom-extract-maven-plugin</artifactId>
   <version>@version@</version>
   <goalPrefix>cbom</goalPrefix>
@@ -23,7 +23,7 @@
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>process-classes</phase>
-      <implementation>net.codsup.cbom.maven.GenerateCbomMojo</implementation>
+      <implementation>net.codesup.cbom.maven.GenerateCbomMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>
@@ -219,7 +219,7 @@
       <aggregator>false</aggregator>
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
-      <implementation>net.codsup.cbom.maven.UploadCbomMojo</implementation>
+      <implementation>net.codesup.cbom.maven.UploadCbomMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>

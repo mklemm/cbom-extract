@@ -41,7 +41,7 @@ The tests:
 
 The live tests target only `127.0.0.1` (never `CBOMKIT_BASE_URL` or configured production credentials), do not start or stop containers, and fail if the required local services are unavailable. `test` and `check` exclude this suite; they continue to use an isolated loopback mock for upload verification. The live task always executes when requested, even if its inputs have not changed.
 
-Each live run creates two new records with uniquely versioned PURLs in the `net.codsup.cbom.test` group. They are intentionally retained in the local repository so they can be inspected in the frontend; use the frontend or documented API to remove these synthetic records if desired. The tests never replace or delete an existing user's CBOM. JSON equality confirms storage compatibility with the tested release, not that every custom evidence field is rendered in the frontend.
+Each live run creates two new records with uniquely versioned PURLs in the `net.codesup.cbom.test` group. They are intentionally retained in the local repository so they can be inspected in the frontend; use the frontend or documented API to remove these synthetic records if desired. The tests never replace or delete an existing user's CBOM. JSON equality confirms storage compatibility with the tested release, not that every custom evidence field is rendered in the frontend.
 
 ## Upload your generated example CBOM
 

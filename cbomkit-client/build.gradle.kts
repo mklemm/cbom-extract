@@ -35,6 +35,6 @@ tasks.register<JavaExec>("uploadCbom") {
     description = "Upload an existing validated CBOM file to the configured Mnemosyne server"
     notCompatibleWithConfigurationCache("Publication uses credentials from the task process environment")
     classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("net.codsup.cbom.client.MnemosyneUploadMainKt")
+    mainClass.set("net.codesup.cbom.client.MnemosyneUploadMainKt")
     workingDir(rootProject.layout.projectDirectory.asFile)
 }

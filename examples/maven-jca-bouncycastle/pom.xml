@@ -3,7 +3,7 @@
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <groupId>net.codsup.cbom.examples</groupId>
+    <groupId>net.codesup.cbom.examples</groupId>
     <artifactId>maven-jca-bouncycastle</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <name>CBOM Example - JVM Crypto APIs and Contextual Analysis</name>
@@ -91,7 +91,7 @@
                 </configuration>
             </plugin>
             <plugin>
-                <groupId>net.codsup.cbom</groupId>
+                <groupId>net.codesup.cbom</groupId>
                 <artifactId>cbom-extract-maven-plugin</artifactId>
                 <version>${cbom.plugin.version}</version>
                 <configuration>
@@ -104,7 +104,7 @@
                     <traceJdkBodies>false</traceJdkBodies>
                     <interprocedural>true</interprocedural>
                     <!-- Restrict contextual roots, not the physical-reference inventory. -->
-                    <entryPoints><entryPoint>net.codsup.cbom.examples.CryptoExample#contextualDemo([B[Ljava/lang/String;)V</entryPoint></entryPoints>
+                    <entryPoints><entryPoint>net.codesup.cbom.examples.CryptoExample#contextualDemo([B[Ljava/lang/String;)V</entryPoint></entryPoints>
                     <interproceduralMaxDepth>6</interproceduralMaxDepth>
                     <interproceduralMaxRecursiveVisits>4</interproceduralMaxRecursiveVisits>
                     <interproceduralMaxDispatchTargets>4</interproceduralMaxDispatchTargets>
@@ -130,7 +130,7 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.1.0</version>
                 <configuration>
-                    <mainClass>net.codsup.cbom.examples.CryptoExample</mainClass>
+                    <mainClass>net.codesup.cbom.examples.CryptoExample</mainClass>
                 </configuration>
             </plugin>
         </plugins>

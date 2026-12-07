@@ -19,8 +19,8 @@ dependencies {
 gradlePlugin {
     plugins {
         create("cbom") {
-            id = "net.codsup.cbom"
-            implementationClass = "net.codsup.cbom.gradle.CbomGradlePlugin"
+            id = "net.codesup.cbom"
+            implementationClass = "net.codesup.cbom.gradle.CbomGradlePlugin"
             displayName = "CBOM Extract"
             description = "Generate a JVM cryptographic bill of materials, or upload an existing CBOM explicitly"
         }
