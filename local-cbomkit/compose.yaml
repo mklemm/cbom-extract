@@ -1,0 +1,54 @@
+# Local development deployment adapted from CBOMkit 2.3.0's production Compose file.
+# No source scanning or external policy service is needed to store uploaded CBOMs.
+name: cbom-extract-local
+
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: cbomkit
+      POSTGRES_PASSWORD: ${CBOMKIT_LOCAL_DB_PASSWORD:-cbomkit-local-development-only}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cbomkit", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    image: ghcr.io/cbomkit/cbomkit:2.3.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CBOMKIT_DB_TYPE: postgresql
+      CBOMKIT_DB_JDBC_URL: jdbc:postgresql://db:5432/postgres
+      CBOMKIT_DB_USERNAME: cbomkit
+      CBOMKIT_DB_PASSWORD: ${CBOMKIT_LOCAL_DB_PASSWORD:-cbomkit-local-development-only}
+      CBOMKIT_PORT: 8081
+      CBOMKIT_FRONTEND_URL_CORS: "http://127.0.0.1:${CBOMKIT_LOCAL_UI_PORT:-8001}"
+      # Full contextual provenance can exceed Quarkus's default 10 MiB request limit.
+      QUARKUS_HTTP_LIMITS_MAX_BODY_SIZE: "${CBOMKIT_LOCAL_MAX_BODY_SIZE:-32M}"
+    ports:
+      - "127.0.0.1:${CBOMKIT_LOCAL_API_PORT:-8081}:8081"
+    volumes:
+      - backend-data:/home/user/.cbomkit
+    restart: unless-stopped
+
+  frontend:
+    image: ghcr.io/cbomkit/cbomkit-frontend:2.3.0
+    environment:
+      VUE_APP_HTTP_API_BASE: "http://127.0.0.1:${CBOMKIT_LOCAL_API_PORT:-8081}"
+      VUE_APP_WS_API_BASE: "ws://127.0.0.1:${CBOMKIT_LOCAL_API_PORT:-8081}"
+      VUE_APP_TITLE: "CBOMkit"
+      VUE_APP_VIEWER_ONLY: "false"
+    ports:
+      - "127.0.0.1:${CBOMKIT_LOCAL_UI_PORT:-8001}:8000"
+    restart: unless-stopped
+
+volumes:
+  database:
+  backend-data:

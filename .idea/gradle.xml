@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="GradleSettings">
+    <option name="linkedExternalProjectsSettings">
+      <GradleProjectSettings>
+        <compositeConfiguration>
+          <compositeBuild compositeDefinitionSource="SCRIPT">
+            <builds>
+              <build path="$PROJECT_DIR$/buildSrc" name="buildSrc">
+                <projects>
+                  <project path="$PROJECT_DIR$/buildSrc" />
+                </projects>
+              </build>
+            </builds>
+          </compositeBuild>
+        </compositeConfiguration>
+        <option name="externalProjectPath" value="$PROJECT_DIR$" />
+        <option name="modules">
+          <set>
+            <option value="$PROJECT_DIR$" />
+            <option value="$PROJECT_DIR$/analysis-api" />
+            <option value="$PROJECT_DIR$/analysis-cache" />
+            <option value="$PROJECT_DIR$/build-integration" />
+            <option value="$PROJECT_DIR$/buildSrc" />
+            <option value="$PROJECT_DIR$/bytecode-analysis" />
+            <option value="$PROJECT_DIR$/cbomkit-client" />
+            <option value="$PROJECT_DIR$/classpath-scanner" />
+            <option value="$PROJECT_DIR$/crypto-model" />
+            <option value="$PROJECT_DIR$/crypto-rules-api" />
+            <option value="$PROJECT_DIR$/crypto-rules-bouncycastle" />
+            <option value="$PROJECT_DIR$/crypto-rules-jca" />
+            <option value="$PROJECT_DIR$/crypto-rules-jose" />
+            <option value="$PROJECT_DIR$/crypto-rules-jsse" />
+            <option value="$PROJECT_DIR$/crypto-rules-santuario" />
+            <option value="$PROJECT_DIR$/crypto-rules-tink" />
+            <option value="$PROJECT_DIR$/cyclonedx-export" />
+            <option value="$PROJECT_DIR$/gradle-plugin" />
+            <option value="$PROJECT_DIR$/maven-plugin" />
+            <option value="$PROJECT_DIR$/test-fixtures" />
+          </set>
+        </option>
+        <option name="myGradleHome" value="" />
+      </GradleProjectSettings>
+    </option>
+  </component>
+</project>

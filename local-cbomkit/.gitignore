@@ -1,0 +1,2 @@
+# Optional local-only overrides must not be committed.
+.env

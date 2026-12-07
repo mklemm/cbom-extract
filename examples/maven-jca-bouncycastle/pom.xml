@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>net.codsup.cbom.examples</groupId>
+    <artifactId>maven-jca-bouncycastle</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>CBOM Example - JVM Crypto APIs and Contextual Analysis</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- The plugin runs on Java 25+, but can scan older compiled Java releases. -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <bouncycastle.version>1.87</bouncycastle.version>
+        <tink.version>1.24.0</tink.version>
+        <santuario.version>4.0.4</santuario.version>
+        <nimbus.version>10.11</nimbus.version>
+        <jjwt.version>0.13.0</jjwt.version>
+        <cbom.plugin.version>0.1.0-SNAPSHOT</cbom.plugin.version>
+        <cbom.repository.url>file://${project.basedir}/../../build/repository</cbom.repository.url>
+        <cbom.cacheMode>READ_WRITE</cbom.cacheMode>
+        <cbom.example.sha3.configuredBits>512</cbom.example.sha3.configuredBits>
+    </properties>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>cbom-extract-local</id>
+            <url>${cbom.repository.url}</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </pluginRepository>
+    </pluginRepositories>
+
+    <dependencies>
+        <!-- Automatically identified as a crypto API target from its resolved coordinates. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.crypto.tink</groupId>
+            <artifactId>tink</artifactId>
+            <version>${tink.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.santuario</groupId>
+            <artifactId>xmlsec</artifactId>
+            <version>${santuario.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.nimbusds</groupId>
+            <artifactId>nimbus-jose-jwt</artifactId>
+            <version>${nimbus.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>${jjwt.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+                <configuration>
+                    <parameters>true</parameters>
+                    <debug>true</debug>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>net.codsup.cbom</groupId>
+                <artifactId>cbom-extract-maven-plugin</artifactId>
+                <version>${cbom.plugin.version}</version>
+                <configuration>
+                    <outputFile>${project.build.directory}/reports/cbom.json</outputFile>
+                    <cacheDirectory>${project.build.directory}/cbom-cache</cacheDirectory>
+                    <cacheEnabled>true</cacheEnabled>
+                    <cacheMode>${cbom.cacheMode}</cacheMode>
+                    <includeJdk>true</includeJdk>
+                    <!-- Keep the JDK's implementations opaque; still trace reached BC methods. -->
+                    <traceJdkBodies>false</traceJdkBodies>
+                    <interprocedural>true</interprocedural>
+                    <!-- Restrict contextual roots, not the physical-reference inventory. -->
+                    <entryPoints><entryPoint>net.codsup.cbom.examples.CryptoExample#contextualDemo([B[Ljava/lang/String;)V</entryPoint></entryPoints>
+                    <interproceduralMaxDepth>6</interproceduralMaxDepth>
+                    <interproceduralMaxRecursiveVisits>4</interproceduralMaxRecursiveVisits>
+                    <interproceduralMaxDispatchTargets>4</interproceduralMaxDispatchTargets>
+                    <resolveConfiguration>true</resolveConfiguration>
+                    <!-- Analysis inputs only: this does not set the application's runtime JVM properties. -->
+                    <analysisSystemProperties>
+                        <cbom.example.sha3.bits>${cbom.example.sha3.configuredBits}</cbom.example.sha3.bits>
+                    </analysisSystemProperties>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>generate-cryptographic-inventory</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <!-- The upload goal is available explicitly, but is never lifecycle-bound. -->
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.1.0</version>
+                <configuration>
+                    <mainClass>net.codsup.cbom.examples.CryptoExample</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

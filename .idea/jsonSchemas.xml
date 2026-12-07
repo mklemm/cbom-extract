@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="JsonSchemaMappingsProjectConfiguration">
+    <state>
+      <map>
+        <entry key="Presencis CBOM">
+          <value>
+            <SchemaInfo>
+              <option name="name" value="Presencis CBOM" />
+              <option name="relativePathToSchema" value="https://raw.githubusercontent.com/Presencis-com/bom-schemas/main/schemas/cbom.schema.json" />
+              <option name="applicationDefined" value="true" />
+              <option name="patterns">
+                <list>
+                  <Item>
+                    <option name="path" value="examples/maven-jca-bouncycastle/target/reports/cbom.json" />
+                  </Item>
+                </list>
+              </option>
+            </SchemaInfo>
+          </value>
+        </entry>
+      </map>
+    </state>
+  </component>
+</project>
