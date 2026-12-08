@@ -3,6 +3,7 @@ package net.codesup.cbom.gradle
 import com.fasterxml.jackson.databind.ObjectMapper
 import net.codesup.cbom.integration.fixture.BuildAdapterFixture
 import net.codesup.cbom.integration.fixture.MockUpload
+import net.codesup.cbom.integration.fixture.assertEquivalentRegeneratedCbom
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.io.TempDir
@@ -143,7 +144,8 @@ class GradlePluginIntegrationTest {
         val second = runner("generateCbom", "--configuration-cache").build()
         assertTrue(second.output.contains("Reusing configuration cache"), second.output)
         assertTrue(Regex("CBOM analysis cache: [1-9][0-9]* hits").containsMatchIn(second.output), second.output)
-        assertContentEquals(content, Files.readAllBytes(file))
+        val regenerated = Files.readAllBytes(file)
+        assertEquivalentRegeneratedCbom(content, regenerated)
 
         // A configuration error cannot truncate or replace the last valid CBOM.
         val buildFile = build.resolve("build.gradle")
@@ -151,7 +153,7 @@ class GradlePluginIntegrationTest {
         Files.writeString(buildFile, validScript.replace("example:crypto-api:1", "invalid-selector"))
         val failed = runner("generateCbom", "--configuration-cache").buildAndFail()
         assertTrue(failed.output.contains("Crypto API dependency selectors must be group:name"))
-        assertContentEquals(content, Files.readAllBytes(file))
+        assertContentEquals(regenerated, Files.readAllBytes(file))
         Files.writeString(buildFile, validScript)
 
         // A separate build with an unresolvable runtime dependency and no compiled main code

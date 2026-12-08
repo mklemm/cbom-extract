@@ -57,8 +57,8 @@ class Phase9RulePackTest {
 
     @Test
     fun `all phase 9 rules refer to real public declarations in resolved artifacts and JDK`() {
-        val packs = StandardCryptoKnowledgeBase.packs.filter { it.info.id in setOf("jsse", "bouncycastle-pqc", "tink", "santuario", "nimbus-jose", "jjwt") }
-        assertEquals(6, packs.size)
+        val packs = StandardCryptoKnowledgeBase.packs.filter { it.info.id in setOf("jsse", "bouncycastle-pqc", "tink", "santuario", "santuario-stax", "jdk-xml-dsig", "nimbus-jose", "jjwt") }
+        assertEquals(8, packs.size)
         val missing = packs.flatMap { pack -> missingDeclarations(pack) }
         assertTrue(missing.isEmpty(), missing.joinToString("\n"))
     }
@@ -161,10 +161,214 @@ class Phase9RulePackTest {
         val sign = rows.single { it.method == "sign" }
         assertEquals(CanonicalAlgorithms.rsaPkcs1Signature("SHA-256"), assertIs<AlgorithmEvidence.Known>(sign.procedure.algorithm).algorithm)
         assertIs<AlgorithmSource.Receiver>(sign.procedure.algorithmSource)
+        assertEquals("SHA-256", assertIs<AlgorithmEvidence.Known>(sign.procedure.referenceDigests!!.single().algorithm).algorithm.name)
         val cipher = rows.single { it.method == "doFinal" }
         assertEquals(CanonicalAlgorithms.aesGcm(128), assertIs<AlgorithmEvidence.Known>(cipher.procedure.algorithm).algorithm)
         assertTrue(cipher.correlation!!.effectiveParameters.any { it.parameter.evidence == ArgumentEvidence.Known(MetadataValue.Text("encrypt")) })
         assertTrue(rows("xmlUnknown", "santuario").all { it.procedure.algorithm is AlgorithmEvidence.Unresolved })
+    }
+
+    @Test
+    fun `DOM references are additive and escapes invalidate the proof of current configuration`() {
+        val rows = rows("xmlDomReferences", "santuario")
+        val additions = rows.filter { it.method == "addDocument" }
+        for (operation in rows.filter { it.method in setOf("sign", "checkSignatureValue") }) {
+            val references = requireNotNull(operation.procedure.referenceDigests)
+            assertEquals(listOf(0, 1), references.map { it.index })
+            assertEquals("SHA-256", assertIs<AlgorithmEvidence.Known>(references[0].algorithm).algorithm.name)
+            assertEquals(setOf("SHA-384", "SHA-512"),
+                assertIs<AlgorithmEvidence.Alternatives>(references[1].algorithm).algorithms.map { it.name }.toSet())
+            assertEquals(setOf(additions.first().id), references[0].sources.map { it.sourceFindingId }.toSet())
+            assertEquals(additions.drop(1).map { it.id }.toSet(), references[1].sources.map { it.sourceFindingId }.toSet())
+        }
+        val uncertain = rows("xmlDomUncertain", "santuario")
+        assertEquals("SHA-1", assertIs<AlgorithmEvidence.Known>(uncertain.single { it.method == "addDocument" }.procedure.algorithm).algorithm.name)
+        assertTrue(uncertain.filter { it.role == ProcedureRole.OPERATION }.all { it.procedure.referenceDigests == null })
+        val escaped = rows("xmlDomEscape", "santuario").filter { it.role == ProcedureRole.OPERATION }
+        assertEquals(6, escaped.size)
+        for (operation in escaped) {
+            assertIs<AlgorithmEvidence.Partial>(operation.procedure.algorithm)
+            assertNull(operation.procedure.referenceDigests)
+        }
+    }
+
+    @Test
+    fun `streaming XML configurations stay separate with replacements provenance and opaque inbound operations`() {
+        val rows = rows("xmlStax", "santuario-stax")
+        val signature = rows.single { it.method == "setSignatureAlgorithm" }
+        assertEquals(CanonicalAlgorithms.rsaPkcs1Signature("SHA-256"), assertIs<AlgorithmEvidence.Known>(signature.procedure.algorithm).algorithm)
+        val digests = rows.filter { it.method == "setSignatureDigestAlgorithm" }
+        assertEquals(2, digests.size)
+        assertEquals(setOf("SHA-384", "SHA-512"), assertIs<AlgorithmEvidence.Alternatives>(digests.last().procedure.algorithm).algorithms.map { it.name }.toSet())
+        val actions = rows.filter { it.method == "addAction" }
+        assertEquals(listOf("SIGNATURE", "ENCRYPTION"), actions.map {
+            assertIs<MetadataValue.Text>(assertIs<ArgumentEvidence.Known>(it.procedure.parameters.single().evidence).value).value
+        })
+        assertTrue(actions.all { it.occurrence.invocation.arguments.single().evidence is ArgumentEvidence.Known })
+        assertEquals(CanonicalAlgorithms.aesGcm(128),
+            assertIs<AlgorithmEvidence.Known>(rows.single { it.method == "setEncryptionSymAlgorithm" }.procedure.algorithm).algorithm)
+        val transport = rows.single { it.method == "setEncryptionKeyTransportAlgorithm" }
+        assertEquals("RSA-OAEP", assertIs<AlgorithmEvidence.Known>(transport.procedure.algorithm).algorithm.name)
+        val mgf = rows.single { it.method == "setEncryptionKeyTransportMGFAlgorithm" }
+        assertEquals(ArgumentEvidence.Known(MetadataValue.Text("MGF1-SHA-256")), mgf.procedure.parameters.single().evidence)
+        assertIs<AlgorithmEvidence.Unresolved>(mgf.procedure.algorithm)
+        val part = rows.single { it.owner.endsWith("/SecurePart") && it.method == "<init>" }
+        assertEquals("SHA-384", assertIs<AlgorithmEvidence.Known>(part.procedure.algorithm).algorithm.name)
+        assertEquals(ArgumentEvidence.NotDisclosed, part.occurrence.invocation.arguments.first().evidence)
+        val transforms = rows.single { it.method == "setTransforms" }
+        assertEquals(ArgumentEvidence.Known(MetadataValue.TextList(listOf("http://www.w3.org/2001/10/xml-exc-c14n#"))),
+            transforms.procedure.parameters.single().evidence)
+        val addPart = rows.single { it.method == "addSignaturePart" }
+        assertEquals(transforms.id, addPart.correlation!!.arguments.getValue(0).candidates.single().definiteParameters.single().sourceFindingId)
+        val factory = rows.single { it.method == "getOutboundXMLSec" }
+        val propertyState = factory.correlation!!.arguments.getValue(0).candidates.single()
+        assertFalse(propertyState.invalidated)
+        assertTrue(propertyState.definiteParameters.map { it.parameter.role.name }.toSet().containsAll(
+            setOf("signatureAlgorithm", "signatureDigestAlgorithm", "contentEncryption", "keyTransportAlgorithm",
+                "keyTransportDigest", "maskGenerationAlgorithm", "canonicalizationMethod")))
+        assertEquals(digests.last().id, propertyState.definiteParameters.single { it.parameter.role.name == "signatureDigestAlgorithm" }.sourceFindingId)
+        val outbound = rows.single { it.method == "processOutMessage" }
+        assertEquals(factory.id, outbound.correlation!!.receiver!!.candidates.single().creation.calls.single().findingId)
+        assertEquals(ArgumentEvidence.NotDisclosed, outbound.occurrence.invocation.arguments[1].evidence)
+        assertEquals("RSA-PKCS1-1.5-SHA-256", assertIs<AlgorithmEvidence.Known>(outbound.procedure.algorithm).algorithm.name)
+        assertEquals(setOf(ConfigurationPath(signature.id, listOf(factory.id))),
+            assertIs<AlgorithmSource.Configuration>(outbound.procedure.algorithmSource).sources)
+        val configuredDigest = requireNotNull(outbound.procedure.referenceDigests).single()
+        assertEquals("SHA-384", assertIs<AlgorithmEvidence.Known>(configuredDigest.algorithm).algorithm.name)
+        assertEquals(setOf(ConfigurationPath(part.id, listOf(addPart.id, factory.id))), configuredDigest.sources)
+        assertTrue(outbound.procedure.functions.isEmpty())
+        assertIs<AlgorithmEvidence.Unresolved>(rows.single { it.method == "processInMessage" }.procedure.algorithm)
+        val unknown = rows("xmlStaxUnknown", "santuario-stax").filter { it.method == "setSignatureAlgorithm" }
+        assertIs<AlgorithmEvidence.Unresolved>(unknown[0].procedure.algorithm)
+        assertEquals(ArgumentEvidence.NotDisclosed, unknown[1].occurrence.invocation.arguments.single().evidence)
+        assertTrue(unknown[2].procedure.algorithm is AlgorithmEvidence.Partial || unknown[2].procedure.algorithm is AlgorithmEvidence.Unresolved)
+    }
+
+    @Test
+    fun `StAX signing uses copied settings and ordered explicit or inherited digests without claiming execution`() {
+        val rows = rows("xmlStaxMultipleParts", "santuario-stax")
+        val outbound = rows.single { it.method == "processOutMessage" }
+        assertEquals("RSA-PKCS1-1.5-SHA-256", assertIs<AlgorithmEvidence.Known>(outbound.procedure.algorithm).algorithm.name)
+        val references = requireNotNull(outbound.procedure.referenceDigests)
+        assertEquals(listOf("SHA-384", "SHA-256"), references.map { assertIs<AlgorithmEvidence.Known>(it.algorithm).algorithm.name })
+        val factory = rows.single { it.method == "getOutboundXMLSec" }
+        assertEquals(setOf(ConfigurationPath(rows.single { it.method == "setDigestMethod" }.id,
+            listOf(rows.first { it.method == "addSignaturePart" }.id, factory.id))), references[0].sources)
+        assertEquals(setOf(ConfigurationPath(rows.single { it.method == "setSignatureDigestAlgorithm" }.id,
+            listOf(rows.last { it.method == "addSignaturePart" }.id, factory.id))), references[1].sources)
+        assertTrue(outbound.procedure.functions.isEmpty())
+        val escaped = rows("xmlStaxPartEscape", "santuario-stax").single { it.method == "processOutMessage" }
+        assertIs<AlgorithmEvidence.Partial>(escaped.procedure.algorithm)
+        assertNull(escaped.procedure.referenceDigests)
+        assertTrue(escaped.procedure.functions.isEmpty())
+    }
+
+    @Test
+    fun `direct StAX engine construction retains live settings and branch-specific digest overrides`() {
+        val rows = rows("xmlStaxLiveProperties", "santuario-stax")
+        val outbound = rows.single { it.method == "processOutMessage" }
+        assertEquals("RSA-PKCS1-1.5-SHA-512", assertIs<AlgorithmEvidence.Known>(outbound.procedure.algorithm).algorithm.name)
+        val digest = requireNotNull(outbound.procedure.referenceDigests).single()
+        assertEquals(setOf("SHA-256", "SHA-384"),
+            assertIs<AlgorithmEvidence.Alternatives>(digest.algorithm).algorithms.map { it.name }.toSet())
+        assertEquals(rows.filter { it.method in setOf("setDigestMethod", "setSignatureDigestAlgorithm") }.map { it.id }.toSet(),
+            digest.sources.map { it.sourceFindingId }.toSet())
+    }
+
+    @Test
+    fun `Java XML signatures normalize algorithm factories and keep runtime XML verification unresolved`() {
+        val rows = rows("xmlJdk", "jdk-xml-dsig")
+        val signature = rows.filter { it.method == "newSignatureMethod" }
+        assertEquals(CanonicalAlgorithms.rsaPkcs1Signature("SHA-256"), assertIs<AlgorithmEvidence.Known>(signature[0].procedure.algorithm).algorithm)
+        assertEquals(setOf("RSA-PKCS1-1.5-SHA-384", "RSA-PKCS1-1.5-SHA-512"),
+            assertIs<AlgorithmEvidence.Alternatives>(signature[1].procedure.algorithm).algorithms.map { it.name }.toSet())
+        assertEquals(CanonicalAlgorithms.hmac("SHA-256"), assertIs<AlgorithmEvidence.Known>(signature[2].procedure.algorithm).algorithm)
+        val spec = rows.single { it.owner.endsWith("/HMACParameterSpec") }
+        val macLength = signature[2].correlation!!.effectiveParameters.single { it.parameter.role.name == "macOutputLength" }
+        assertEquals(spec.id, macLength.sourceFindingId)
+        assertEquals(ArgumentEvidence.Known(MetadataValue.Integer(256)), macLength.parameter.evidence)
+        assertNull(assertIs<AlgorithmEvidence.Known>(signature[3].procedure.algorithm).algorithm.digest)
+        assertEquals(CanonicalAlgorithms.hash("SHA-256"),
+            assertIs<AlgorithmEvidence.Known>(rows.single { it.method == "newDigestMethod" }.procedure.algorithm).algorithm)
+        val reference = rows.single { it.method == "newReference" }
+        assertEquals(ArgumentEvidence.NotDisclosed, reference.occurrence.invocation.arguments.first().evidence)
+        assertEquals(ArgumentEvidence.NotDisclosed, reference.occurrence.invocation.arguments.last().evidence)
+        assertIs<AlgorithmEvidence.Unresolved>(reference.procedure.algorithm)
+        for (transform in rows.filter { it.method in setOf("newTransform", "newCanonicalizationMethod") }) {
+            assertIs<AlgorithmEvidence.Unresolved>(transform.procedure.algorithm)
+            assertIs<ArgumentEvidence.Known>(transform.procedure.parameters.single().evidence)
+        }
+        assertTrue(CryptoFunction.SIGN in rows.single { it.method == "sign" }.procedure.functions)
+        val validation = rows.filter { it.method == "validate" }
+        assertTrue(validation.all { CryptoFunction.VERIFY in it.procedure.functions })
+        assertIs<AlgorithmEvidence.Unresolved>(validation.single { it.owner.endsWith("/XMLSignature") }.procedure.algorithm)
+        assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.hash("SHA-256")),
+            validation.single { it.owner.endsWith("/Reference") }.procedure.algorithm)
+        assertIs<AlgorithmEvidence.Unresolved>(rows.single { it.method == "unmarshalXMLSignature" }.procedure.algorithm)
+        val unknown = rows("xmlJdkUnknown", "jdk-xml-dsig").filter { it.method != "getInstance" }
+        assertIs<AlgorithmEvidence.Unresolved>(unknown[0].procedure.algorithm)
+        assertEquals(ArgumentEvidence.NotDisclosed, unknown[1].occurrence.invocation.arguments.first().evidence)
+        assertTrue(unknown[2].procedure.algorithm is AlgorithmEvidence.Partial || unknown[2].procedure.algorithm is AlgorithmEvidence.Unresolved)
+    }
+
+    @Test
+    fun `JSR 105 signing and validation follow the signature and each reference configuration`() {
+        val rows = rows("xmlJdkFlow", "jdk-xml-dsig")
+        val byId = rows.associateBy { it.id }
+        val sign = rows.single { it.method == "sign" }
+        val local = rows.first { it.owner.endsWith("/XMLSignature") && it.method == "validate" }
+        val expected = AlgorithmEvidence.Known(CanonicalAlgorithms.rsaPkcs1Signature("SHA-256"))
+        for (operation in listOf(sign, local)) {
+            assertEquals(expected, operation.procedure.algorithm)
+            val source = assertIs<AlgorithmSource.Configuration>(operation.procedure.algorithmSource).sources.single()
+            assertEquals("newSignatureMethod", byId.getValue(source.sourceFindingId).method)
+            assertEquals(listOf("newSignedInfo", "newXMLSignature"), source.viaFindingIds.map { byId.getValue(it).method })
+            val references = requireNotNull(operation.procedure.referenceDigests)
+            assertEquals(listOf(0, 1, 2), references.map { it.index })
+            assertEquals(listOf(false, true, null), references.map { it.precomputed })
+            assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.hash("SHA-256")), references[0].algorithm)
+            assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.hash("SHA-384")), references[1].algorithm)
+            assertEquals(AlgorithmEvidence.Alternatives(setOf(CanonicalAlgorithms.hash("SHA-256"), CanonicalAlgorithms.hash("SHA-384"))),
+                references[2].algorithm)
+            for (reference in references) for (path in reference.sources) {
+                assertEquals("newDigestMethod", byId.getValue(path.sourceFindingId).method)
+                assertEquals(listOf("newReference", "newSignedInfo", "newXMLSignature"), path.viaFindingIds.map { byId.getValue(it).method })
+            }
+        }
+        val signatureValue = rows.single { it.owner.endsWith("\$SignatureValue") && it.method == "validate" }
+        assertEquals(expected, signatureValue.procedure.algorithm)
+        assertNull(signatureValue.procedure.referenceDigests)
+        val reference = rows.single { it.owner.endsWith("/Reference") && it.method == "validate" }
+        assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.hash("SHA-384")), reference.procedure.algorithm)
+        assertNull(reference.procedure.referenceDigests)
+        val parsed = rows.last { it.owner.endsWith("/XMLSignature") && it.method == "validate" }
+        assertIs<AlgorithmEvidence.Unresolved>(parsed.procedure.algorithm)
+        assertNull(parsed.procedure.referenceDigests)
+        val external = rows("xmlJdkFlowUnknown", "jdk-xml-dsig").single { it.method == "sign" }
+        val escaped = rows("xmlJdkFlowEscaped", "jdk-xml-dsig").single { it.method == "sign" }
+        for (unproven in listOf(external, escaped)) {
+            assertEquals(AlgorithmEvidence.Partial(setOf(expected.algorithm), UnresolvedReason.UNCERTAIN_RECEIVER_STATE),
+                unproven.procedure.algorithm)
+            assertNull(unproven.procedure.referenceDigests)
+        }
+    }
+
+    @Test
+    fun `JSR 105 follows ordered references and configuration from bounded helper returns`() {
+        val entry = MethodSignature("fixture/phase9/Phase9Fixture", "xmlJdkFlowViaHelper", "(Ljavax/xml/crypto/dsig/XMLSignContext;)V")
+        val boundary = AnalysisBoundary(clientArtifacts = setOf(classes), trace = ImplementationTraceOptions(traceJdkBodies = false),
+            interprocedural = InterproceduralOptions(enabled = true, entryPoints = setOf(entry)))
+        val findings = ClasspathScanner().scan(CryptoLibraryIdentification.identify(input, boundary = boundary)).cryptoInventory.findings
+        val uses = findings.filter { it.occurrence.invocation.caller == entry && it.method == "sign" }
+        val baseline = uses.single { it.occurrence.invocation.context == null }
+        assertIs<AlgorithmEvidence.Unresolved>(baseline.procedure.algorithm)
+        val contextual = uses.single { it.occurrence.invocation.context != null }
+        assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.rsaPkcs1Signature("SHA-256")), contextual.procedure.algorithm)
+        val digest = requireNotNull(contextual.procedure.referenceDigests).single()
+        assertEquals(AlgorithmEvidence.Known(CanonicalAlgorithms.hash("SHA-256")), digest.algorithm)
+        val source = findings.single { it.id == digest.sources.single().sourceFindingId }
+        assertEquals("localXmlSignature", source.occurrence.invocation.caller.name)
+        assertEquals(entry, source.occurrence.invocation.context?.root)
     }
 
     @Test
@@ -201,7 +405,7 @@ class Phase9RulePackTest {
         assertFalse(json.contains("PRIVATE_"))
         val mapper = ObjectMapper()
         val document = mapper.readTree(json)
-        assertEquals("4", document.path("properties").single { it.path("name").asText() == CbomProperties.EVIDENCE_VERSION }.path("value").asText())
+        assertEquals("6", document.path("properties").single { it.path("name").asText() == CbomProperties.EVIDENCE_VERSION }.path("value").asText())
         assertTrue(json.contains("SYMBOL"))
         assertTrue(json.contains("TEXT_LIST"))
         val aes = inventory.assets.single { it.algorithm == CanonicalAlgorithms.aesGcm(128) }

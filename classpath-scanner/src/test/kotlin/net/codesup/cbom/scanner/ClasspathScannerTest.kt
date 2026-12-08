@@ -18,6 +18,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.UUID
 import java.util.jar.Attributes
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
@@ -34,7 +35,8 @@ class ClasspathScannerTest {
         val bc = scan.artifacts.single { it.entry.path == bcJar }.provenance()
         val input = CbomExportInput(fixtureComponent, inventory, artifacts,
             dependencies = listOf(SoftwareDependency(SoftwareReference.Application, SoftwareReference.Artifact(bc))),
-            diagnostics = scan.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) })
+            diagnostics = scan.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) },
+            serialNumber = UUID.randomUUID())
         val exporter = CycloneDxExporter()
         val json = Files.readString(exporter.write(input, temp.resolve("cbom.json")))
         val errors = JsonParser().validate(json, Version.VERSION_17)

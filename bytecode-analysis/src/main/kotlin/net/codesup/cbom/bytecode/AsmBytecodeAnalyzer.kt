@@ -94,7 +94,7 @@ class AsmBytecodeAnalyzer : BytecodeAnalyzer {
                 val fields: (FieldSignature) -> FieldKnowledge = { environment.field(it, allowInitializer = caller.name != "<clinit>") }
                 val propertyReads = PropertiesFlow.prepare(method, debug, fields, lookup, callEffects)
                 val interpreter = ConstantInterpreter(debug, fields, FreshStringBuilders(method), callEffects,
-                    configuration = lookup, propertiesReads = propertyReads)
+                    configuration = lookup, propertiesReads = propertyReads, effectLookup = effects)
                 val graph = FlowAnalyzer(interpreter).apply { setComputeLimits(64 * 1024 * 1024, 2_000_000L) }
                 flowAnalyzer = graph
                 graph.analyze(node.name, method)
@@ -130,13 +130,28 @@ class AsmBytecodeAnalyzer : BytecodeAnalyzer {
                 InlineStringArray.before(instructions, index, signature.descriptor)) }
         }
 
-    internal fun callEffects(instructions: Array<AbstractInsnNode>, matches: List<MatchedCall>, effects: CallEffectLookup) =
-        matches.associate {
-            val effect = effects.effect(it.signature, it.kind, it.match)
-            val returnType = Type.getReturnType(it.signature.descriptor)
-            val validFreshResult = !effect.freshResult || returnType.sort in setOf(Type.OBJECT, Type.ARRAY)
-            instructions[it.nodeIndex] to if (validFreshResult) effect else CallEffect.UNKNOWN
+    internal fun callEffects(instructions: Array<AbstractInsnNode>, matches: List<MatchedCall>, effects: CallEffectLookup): Map<AbstractInsnNode, CallEffect> {
+        val byIndex = matches.associateBy { it.nodeIndex }
+        return buildMap {
+            instructions.forEachIndexed { index, instruction ->
+                val call = instruction as? MethodInsnNode ?: return@forEachIndexed
+                val signature = MethodSignature(call.owner, call.name, call.desc)
+                val matched = byIndex[index]
+                val effect = matched?.let { effects.effect(signature, it.kind, it.match) }
+                    ?.takeUnless { it == CallEffect.UNKNOWN } ?: effects.auxiliaryEffect(signature)
+                if (effect == CallEffect.UNKNOWN) return@forEachIndexed
+                val returnType = Type.getReturnType(call.desc)
+                val validResult = effect.resultKind == null || returnType.sort in setOf(Type.OBJECT, Type.ARRAY)
+                val arguments = Type.getArgumentTypes(call.desc)
+                val inputs = effect.resultProvenance
+                val validInputs = inputs == null || ((!inputs.receiver || kind(call.opcode) != InvocationKind.STATIC) &&
+                    inputs.arguments.all { arguments.getOrNull(it)?.sort in setOf(Type.OBJECT, Type.ARRAY) } &&
+                    inputs.orderedArguments.all { arguments.getOrNull(it)?.descriptor == "Ljava/util/List;" })
+                val validCapture = effect.capturedArguments.all { arguments.getOrNull(it)?.sort in setOf(Type.OBJECT, Type.ARRAY) }
+                if (validResult && validInputs && validCapture) put(instruction, effect)
+            }
         }
+    }
 
     internal fun materialize(caller: MethodSignature, sourceFile: String?, matches: List<MatchedCall>,
                              locations: Array<Pair<Int, Int?>>, frames: Array<Frame<PropagatedValue>?>?,
@@ -186,7 +201,8 @@ class AsmBytecodeAnalyzer : BytecodeAnalyzer {
             if (origin is ArgumentOrigin.Field && origin.signature in symbols) origin.copy(kind = FieldOriginKind.SYMBOLIC_REFERENCE) else origin
         }
         return InvocationArgument(index, descriptor, evidence, name, origins + inlineOrigins,
-            value?.origins?.truncated ?: false, labels, receiverFlow?.snapshot(call.nodeIndex, value))
+            value?.origins?.truncated ?: false, labels, receiverFlow?.snapshot(call.nodeIndex, value),
+            receiverFlow?.orderedSnapshot(call.nodeIndex, index, value))
     }
 
     private fun evidence(value: PropagatedValue?, method: MethodSignature, index: Int,

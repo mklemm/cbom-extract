@@ -1,0 +1,19 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: cbomkit
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`cbomkit.fornax.arpa`) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/v1/scan/`))
+      priority: 20
+      services:
+        - name: backend
+          port: 8081
+    - kind: Rule
+      match: Host(`cbomkit.fornax.arpa`)
+      priority: 10
+      services:
+        - name: frontend
+          port: 8000

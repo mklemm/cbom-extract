@@ -143,7 +143,7 @@ internal class ContextualAnalyzer(private val asm: AsmBytecodeAnalyzer, private 
             lateinit var interpreter: ConstantInterpreter
             interpreter = ConstantInterpreter(debug, fields,
                 FreshStringBuilders(body.method), body.effects, key.parameters,
-                configuration = request.lookup, propertiesReads = propertyReads) { instruction, values ->
+                configuration = request.lookup, propertiesReads = propertyReads, effectLookup = request.effects) { instruction, values ->
                 val index = body.nodeIndices.getValue(instruction)
                 val selection = callees(key, body, index, values)
                 val returns = selection.keys.mapNotNull { calleeKey ->
@@ -156,6 +156,7 @@ internal class ContextualAnalyzer(private val asm: AsmBytecodeAnalyzer, private 
                     // alternative prevents a definite scalar or complete receiver result.
                     merged.copy(constants = null, dispatchCandidates = merged.constants ?: merged.dispatchCandidates ?: emptySet(),
                         references = merged.references.merge(ObjectReferences(unknown = merged.shape.isReference)),
+                        orderedElements = null,
                         origins = merged.origins + values.fold(Origins()) { a, b -> a + b.origins } +
                             ArgumentOrigin.Computation(body.locations[index].first, "unresolved helper alternative", site(key, body, index)))
                 } else merged
@@ -301,10 +302,10 @@ internal class ContextualAnalyzer(private val asm: AsmBytecodeAnalyzer, private 
                          repeated: Boolean): Pair<List<StateKey>, Boolean> {
         val values = operands(run, index) ?: return emptyList<StateKey>() to true
         // Overflow might alias any tracked object. Opaque transfer invalidates it conservatively.
-        if (values.any { it.references.overflow }) return emptyList<StateKey>() to true
+        if (values.any { it.reachableReferences().overflow }) return emptyList<StateKey>() to true
         val selection = callees(key, run.body, index, values)
         return selection.keys.map { callee ->
-            val passed = callee.parameters.values.flatMap { it.references.identities }.toSet()
+            val passed = capturedObjects(before, callee.parameters.values.flatMap { it.reachableReferences().identities })
             StateKey(callee, before.filterKeys { it in passed }, repeated)
         } to selection.unknown
     }
@@ -316,7 +317,7 @@ internal class ContextualAnalyzer(private val asm: AsmBytecodeAnalyzer, private 
         val alternatives = children.mapNotNull { child ->
             val summary = state(child)?.exitState()
             if (summary == null) { unknown = true; return@mapNotNull null }
-            val returned = frame(child.frame)?.returned?.references?.identities.orEmpty()
+            val returned = capturedObjects(summary, frame(child.frame)?.returned?.reachableReferences()?.identities.orEmpty())
             val result = before.toMutableMap()
             // Only argument objects and returned objects may cross this boundary.
             for (id in child.initial.keys) result[id] = summary[id] ?: child.initial.getValue(id).copy(invalidated = true)
@@ -325,15 +326,18 @@ internal class ContextualAnalyzer(private val asm: AsmBytecodeAnalyzer, private 
                 val prior = before[id]
                 result[id] = if (prior == null) value else joinObjectStates(prior, value.copy(repeated = true))
             }
+            val invalidated = result.values.filter { it.invalidated && before[it.identity]?.invalidated != true }
+                .mapTo(linkedSetOf()) { it.identity }
+            invalidateObjects(result, invalidated)
             result.toMap()
         }.toMutableList()
         if (alternatives.isEmpty()) return null
         if (unknown) {
             // The opaque branch can mutate every passed identity. Keep known branches as
             // candidates, but join the invalidation rather than selecting a favorable body.
-            val references = operands(run, index).orEmpty().map { it.references }
+            val references = operands(run, index).orEmpty().map { it.reachableReferences() }
             val passed = if (references.any { it.overflow }) before.keys else references.flatMap { it.identities }.toSet()
-            alternatives += before.mapValues { (id, value) -> if (id in passed) value.copy(invalidated = true) else value }
+            alternatives += before.toMutableMap().also { invalidateObjects(it, passed) }
         }
         return alternatives.reduce(::joinAlternatives)
     }

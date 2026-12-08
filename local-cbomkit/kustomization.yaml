@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cbomkit
+resources:
+  - kubernetes/namespace.yaml
+  - kubernetes/storage.yaml
+  - kubernetes/postgres.yaml
+  - kubernetes/opa.yaml
+  - kubernetes/application.yaml
+  - kubernetes/ingress.yaml
+configMapGenerator:
+  - name: cbomkit-opa-policy
+    files:
+      - opa/quantum_safe.rego

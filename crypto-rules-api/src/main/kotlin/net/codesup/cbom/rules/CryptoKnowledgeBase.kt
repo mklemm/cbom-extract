@@ -13,7 +13,18 @@ interface CryptoRulePack {
     val info: RulePackInfo
     val dependencies: List<CryptoDependencySelector> get() = emptyList()
     val metadata: MetadataAllowlist get() = MetadataAllowlist.EMPTY
+    val auxiliaryEffects: Map<MethodSignature, CallEffect> get() = emptyMap()
+    val mutableParameterTypes: Set<String> get() = emptySet()
     val rules: List<CryptoRule>
+    fun correlate(finding: CryptoFinding, sources: CreationSourceLookup): CryptoFinding = finding
+}
+
+data class CreationSources(val findings: List<CryptoFinding>, val hasUnknownAlternative: Boolean)
+
+/** Resolve configuration producers at the call's actual baseline or contextual location. */
+fun interface CreationSourceLookup {
+    fun resolve(consumer: CryptoFinding, objects: ObjectStateEvidence?): CreationSources
+    fun reaching(consumer: CryptoFinding, calls: ReachingCalls?): CreationSources = CreationSources(emptyList(), true)
 }
 
 /** Rules are exact declarations. A concrete invoked-owner selector refines inherited APIs. */
@@ -32,6 +43,9 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
     private data class Registered(val pack: RulePackInfo, val rule: CryptoRule)
     private val registered = packs.flatMap { pack -> pack.rules.map { Registered(pack.info, it) } }
     private val byDeclaration = registered.groupBy { it.rule.declaration }
+    private val byPackId = packs.associateBy { it.info.id }
+    private val auxiliary = packs.flatMap { it.auxiliaryEffects.entries }.groupBy({ it.key }, { it.value })
+    private val mutableParameters = packs.flatMap { it.mutableParameterTypes }.toSet()
 
     init {
         require(packs.map { it.info.id }.distinct().size == packs.size) { "Rule pack IDs must be unique" }
@@ -43,7 +57,7 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
 
     /** Analysis-relevant rule/effect fingerprint. Normalization itself always runs afresh. */
     fun cacheFingerprint(): String {
-        val hash = AnalysisFingerprint("crypto-rules-v1").add(metadata.fingerprint())
+        val hash = AnalysisFingerprint("crypto-rules-v2").add(metadata.fingerprint())
         hash.add(packs.size)
         for (pack in packs) {
             hash.add(pack.info.id).add(pack.info.version)
@@ -53,14 +67,31 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
         }
         hash.add(registered.size)
         for ((pack, rule) in registered) {
-            val effect = rule.effect
             hash.add(pack.id).add(pack.version).add(rule.id).add(rule.declaration)
                 .add(rule.invokedOwner).add(rule.role.name).add(rule.service.name)
-                .add(effect.receiver.name).add(effect.freshResult).add(effect.configurationSlot).add(effect.instanceFactory)
-            val borrowed = effect.borrowedArguments.sorted()
-            hash.add(borrowed.size); borrowed.forEach { hash.add(it) }
+            hash.addEffect(rule.effect)
+        }
+        hash.add(mutableParameters.size); mutableParameters.sorted().forEach { hash.add(it) }
+        hash.add(auxiliary.size)
+        auxiliary.entries.sortedBy { it.key.toString() }.forEach { (method, effects) ->
+            hash.add(method).add(effects.size)
+            effects.forEach { hash.addEffect(it) }
         }
         return hash.finish()
+    }
+
+    private fun AnalysisFingerprint.addEffect(effect: CallEffect) {
+        add(effect.receiver.name).add(effect.freshResult).add(effect.configurationSlot).add(effect.instanceFactory)
+            .add(effect.invalidateDependents).add(effect.snapshotRetainedInputs)
+        add(effect.borrowedArguments.size); effect.borrowedArguments.sorted().forEach { add(it) }
+        add(effect.capturedArguments.size); effect.capturedArguments.sorted().forEach { add(it) }
+        val result = effect.resultProvenance
+        add(result != null)
+        if (result != null) {
+            add(result.receiver)
+            add(result.arguments.size); result.arguments.sorted().forEach { add(it) }
+            add(result.orderedArguments.size); result.orderedArguments.sorted().forEach { add(it) }
+        }
     }
 
     private fun candidates(declaration: MethodSignature, invokedOwner: String): List<Registered> {
@@ -71,11 +102,15 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
     }
 
     /** Use exactly the same selection logic for abstract state effects and normalization. */
-    val effects = CallEffectLookup { invoked, kind, match ->
-        candidates(match.declaration, invoked.owner).singleOrNull()?.rule?.effect?.takeIf {
-            (!it.freshResult || kind == InvocationKind.STATIC || (it.instanceFactory && kind == InvocationKind.VIRTUAL)) &&
-                (it.receiver != ReceiverEffect.INITIALIZE || invoked.name == "<init>")
-        } ?: CallEffect.UNKNOWN
+    val effects = object : CallEffectLookup {
+        override fun effect(invoked: MethodSignature, kind: InvocationKind, match: ApiMatch) =
+            candidates(match.declaration, invoked.owner).singleOrNull()?.rule?.effect?.takeIf {
+                (!it.freshResult || kind == InvocationKind.STATIC || (it.instanceFactory && kind == InvocationKind.VIRTUAL)) &&
+                    (it.receiver != ReceiverEffect.INITIALIZE || invoked.name == "<init>")
+            } ?: CallEffect.UNKNOWN
+
+        override fun auxiliaryEffect(invoked: MethodSignature) = auxiliary[invoked]?.distinct()?.singleOrNull() ?: CallEffect.UNKNOWN
+        override fun tracksMutableParameter(type: String) = type in mutableParameters
     }
 
     /** Apply only rules with an exact signature; conflicting same-specificity rules stay unclassified. */
@@ -104,20 +139,22 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
             baseFindings += finding
         }
         val correlation = ReceiverCorrelation(baseFindings)
+        val sources = correlation
         val findings = baseFindings.map(correlation::correlate).map { finding ->
+            byPackId.getValue(finding.rule.pack.id).correlate(finding, sources)
+        }.map { finding ->
             // A selected virtual body can supply exact values inside its conditional context,
             // but another body may be selected. Keep the candidate; do not emit a definitive
             // dependency/function link based solely on a non-unique dispatch assumption.
             val conditional = finding.occurrence.invocation.context?.dispatches?.any {
                 it.hasUnknownAlternative || it.candidateTargets.size > 1
             } == true
-            if (!conditional) finding else when (val evidence = finding.procedure.algorithm) {
-                is AlgorithmEvidence.Known -> finding.copy(procedure = finding.procedure.copy(
-                    algorithm = AlgorithmEvidence.Partial(setOf(evidence.algorithm), UnresolvedReason.UNCERTAIN_DISPATCH)))
-                is AlgorithmEvidence.Alternatives -> finding.copy(procedure = finding.procedure.copy(
-                    algorithm = AlgorithmEvidence.Partial(evidence.algorithms, UnresolvedReason.UNCERTAIN_DISPATCH)))
-                else -> finding
-            }
+            if (!conditional) finding else finding.copy(procedure = finding.procedure.copy(
+                algorithm = uncertainDispatch(finding.procedure.algorithm),
+                referenceDigests = finding.procedure.referenceDigests?.map { reference ->
+                    reference.copy(algorithm = uncertainDispatch(reference.algorithm))
+                }
+            ))
         }
         for (finding in findings) {
             val (algorithms, certainty) = when (val evidence = finding.procedure.algorithm) {
@@ -131,5 +168,11 @@ class CryptoKnowledgeBase(val packs: List<CryptoRulePack>) {
         return CryptoInventory(assets.map { (algorithm, evidence) -> CryptoAsset(algorithm, evidence.toList()) }
             .sortedWith(compareBy({ it.algorithm.name }, { it.algorithm.primitive.name }, { it.id })),
             findings, unclassified, packs.map { it.info })
+    }
+
+    private fun uncertainDispatch(evidence: AlgorithmEvidence): AlgorithmEvidence = when (evidence) {
+        is AlgorithmEvidence.Known -> AlgorithmEvidence.Partial(setOf(evidence.algorithm), UnresolvedReason.UNCERTAIN_DISPATCH)
+        is AlgorithmEvidence.Alternatives -> AlgorithmEvidence.Partial(evidence.algorithms, UnresolvedReason.UNCERTAIN_DISPATCH)
+        else -> evidence
     }
 }

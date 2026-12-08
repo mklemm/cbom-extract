@@ -31,9 +31,17 @@ class CycloneDxExporterTest {
         assertEquals(application.purl, doc.at("/metadata/component/purl").asText())
         assertEquals(0, doc.path("components").size())
         assertEquals(0, doc.path("dependencies").size())
-        assertFalse(doc.has("serialNumber"))
         assertFalse(doc.path("metadata").has("timestamp"))
-        assertEquals(json, exporter.generate(input))
+
+        val first = doc as ObjectNode
+        val second = mapper.readTree(exporter.generate(input)) as ObjectNode
+        val serialPattern = Regex("urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+        val firstSerial = first.remove("serialNumber")
+        val secondSerial = second.remove("serialNumber")
+        assertTrue(serialPattern.matches(firstSerial?.asText().orEmpty()))
+        assertTrue(serialPattern.matches(secondSerial?.asText().orEmpty()))
+        assertNotEquals(firstSerial, secondSerial)
+        assertEquals(first, second)
     }
 
     @Test
@@ -92,6 +100,7 @@ class CycloneDxExporterTest {
         val original = Files.readString(file)
         assertTrue(exporter.validate(original).isEmpty())
         assertEquals("urn:uuid:12345678-1234-1234-1234-123456789abc", mapper.readTree(original).path("serialNumber").asText())
+        assertEquals(original, exporter.generate(input))
         val invalidArtifact = ArtifactProvenance("JAR", "/fixture/bad.jar", "invalid-sha")
         assertFailsWith<IllegalArgumentException> { exporter.write(input.copy(artifacts = listOf(invalidArtifact)), file) }
         assertEquals(original, Files.readString(file))

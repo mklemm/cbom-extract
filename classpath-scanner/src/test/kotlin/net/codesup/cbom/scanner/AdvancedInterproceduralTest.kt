@@ -12,6 +12,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
@@ -215,8 +216,10 @@ class AdvancedInterproceduralTest {
         assertEquals(cold.cryptoInventory, hot.cryptoInventory)
         val changed = scan(options.copy(maxRecursiveVisits = 3), scanner = scanner)
         assertEquals(0, changed.cacheStatistics!!.byKind.getValue(CacheKind.CONTEXTUAL_ANALYSIS).hits)
+        val serialNumber = UUID.randomUUID()
         fun export(value: ScanResult) = CycloneDxExporter().generate(CbomExportInput(application, value.cryptoInventory,
-            value.artifacts.map { it.provenance() }, diagnostics = value.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) }))
+            value.artifacts.map { it.provenance() }, diagnostics = value.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) },
+            serialNumber = serialNumber))
         val json = export(cold)
         assertTrue(JsonParser().validate(json, Version.VERSION_17).isEmpty())
         assertEquals(json, export(hot))

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>net.codesup.cbom.examples</groupId>
+    <artifactId>maven-pqc-ml-kem</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>CBOM Example - ML-KEM-768</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>25</maven.compiler.release>
+        <cbom.plugin.version>0.1.0-SNAPSHOT</cbom.plugin.version>
+        <cbom.repository.url>file://${project.basedir}/../../build/repository</cbom.repository.url>
+    </properties>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>cbom-extract-local</id>
+            <url>${cbom.repository.url}</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </pluginRepository>
+    </pluginRepositories>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+            </plugin>
+            <plugin>
+                <groupId>net.codesup.cbom</groupId>
+                <artifactId>cbom-extract-maven-plugin</artifactId>
+                <version>${cbom.plugin.version}</version>
+                <configuration>
+                    <outputFile>${project.build.directory}/reports/cbom.json</outputFile>
+                    <traceJdkBodies>false</traceJdkBodies>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>generate-cryptographic-inventory</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.1.0</version>
+                <configuration>
+                    <mainClass>net.codesup.cbom.examples.pqc.MlKemRoundTrip</mainClass>
+                    <classpathScope>test</classpathScope>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -98,15 +98,29 @@ sealed interface AlgorithmSource {
     data class ApiType(val owner: String) : AlgorithmSource
     /** Algorithm recovered from reaching factory calls, never from nearby lexical call order. */
     data class Receiver(val factoryFindingIds: Set<String>) : AlgorithmSource
+    data class Configuration(val sources: Set<ConfigurationPath>) : AlgorithmSource
     data object UnlinkedReceiver : AlgorithmSource
     data object NotApplicable : AlgorithmSource
 }
+
+/** A configured algorithm and the ordered calls that carried it to its consumer. */
+data class ConfigurationPath(val sourceFindingId: String, val viaFindingIds: List<String>)
+
+data class ReferenceDigestEvidence(
+    val index: Int,
+    val algorithm: AlgorithmEvidence,
+    val sources: Set<ConfigurationPath>,
+    /** Whether every possible reference was built with a caller-supplied digest value. */
+    val precomputed: Boolean?,
+)
 
 data class ProcedureNormalization(
     val algorithm: AlgorithmEvidence,
     val algorithmSource: AlgorithmSource,
     val parameters: List<NormalizedParameter> = emptyList(),
     val functions: Set<CryptoFunction> = emptySet(),
+    /** Null denotes an unresolved or inapplicable reference list. An empty list is proven empty. */
+    val referenceDigests: List<ReferenceDigestEvidence>? = null,
 )
 
 data class ArtifactProvenance(

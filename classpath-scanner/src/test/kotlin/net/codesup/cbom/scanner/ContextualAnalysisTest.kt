@@ -9,6 +9,7 @@ import org.cyclonedx.parsers.JsonParser
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
@@ -187,8 +188,10 @@ class ContextualAnalysisTest {
         assertEquals(baseline.cryptoInventory.findings.map { it.id }.toSet(),
             limited.cryptoInventory.findings.filter { it.occurrence.invocation.context == null }.map { it.id }.toSet())
         val result = scan(classpath)
+        val serialNumber = UUID.randomUUID()
         fun export(scan: ScanResult) = CycloneDxExporter().generate(CbomExportInput(app, scan.cryptoInventory,
-            scan.artifacts.map { it.provenance() }, diagnostics = scan.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) }))
+            scan.artifacts.map { it.provenance() }, diagnostics = scan.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) },
+            serialNumber = serialNumber))
         val json = export(result)
         assertTrue(JsonParser().validate(json, Version.VERSION_17).isEmpty())
         assertFalse(json.contains("UNAPPROVED_CONTEXTUAL_FIXTURE_VALUE"))

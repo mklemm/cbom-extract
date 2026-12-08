@@ -4,7 +4,7 @@ import net.codesup.cbom.analysis.*
 import net.codesup.cbom.model.*
 
 /** Resolve local/qualified reaching sites without combining unrelated calling contexts. */
-internal class ReceiverCorrelation(findings: List<CryptoFinding>) {
+internal class ReceiverCorrelation(findings: List<CryptoFinding>) : CreationSourceLookup {
     private data class Location(val artifact: ArtifactProvenance, val classEntry: String, val caller: MethodSignature, val index: Int)
     private fun CryptoFinding.location(index: Int = occurrence.invocation.instructionIndex) =
         Location(occurrence.artifact, occurrence.classEntry, occurrence.invocation.caller, index)
@@ -16,6 +16,31 @@ internal class ReceiverCorrelation(findings: List<CryptoFinding>) {
         }
     }.groupBy({ it.first }, { it.second })
     private val byId = findings.associateBy { it.id }
+
+    override fun resolve(consumer: CryptoFinding, objects: ObjectStateEvidence?): CreationSources {
+        if (objects == null) return CreationSources(emptyList(), true)
+        var unknown = objects.hasUnknownAlternative || objects.candidates.isEmpty()
+        val findings = objects.candidates.flatMap { candidate ->
+            val creation = links(consumer, candidate.creation)
+            unknown = unknown || candidate.invalidated || candidate.repeated || creation.mayBeAbsent || creation.truncated ||
+                creation.calls.isEmpty()
+            creation.calls.mapNotNull { call ->
+                val source = call.findingId?.let(byId::get)?.takeIf {
+                    it.occurrence.invocation.producedObject == candidate.identity
+                }
+                if (source == null) unknown = true
+                source
+            }
+        }
+        return CreationSources(findings.distinctBy { it.id }, unknown)
+    }
+
+    override fun reaching(consumer: CryptoFinding, calls: ReachingCalls?): CreationSources {
+        val reaching = calls?.let { links(consumer, it) } ?: return CreationSources(emptyList(), true)
+        val findings = reaching.calls.mapNotNull { it.findingId?.let(byId::get) }
+        return CreationSources(findings, reaching.mayBeAbsent || reaching.truncated ||
+            findings.isEmpty() || findings.size != reaching.calls.size)
+    }
 
     fun correlate(finding: CryptoFinding): CryptoFinding {
         val invocation = finding.occurrence.invocation

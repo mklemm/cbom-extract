@@ -51,10 +51,13 @@ mvn -f examples/maven-jca-bouncycastle/pom.xml exec:java
 | `PqcExamples.jcaMlKemKeyGeneration` | ML-KEM-512 parameter specification through JCA with the Bouncy Castle provider |
 | `TinkExamples.typedAeadRoundTrip`, `namedAeadRoundTrip` | Typed AES-128-GCM and named AES-256-GCM templates, encryption and decryption |
 | `SantuarioExamples.signAndVerify`, `encryptionRoundTrip` | XML signature and digest URIs (RSA/SHA-256 and SHA-256), AES-128-GCM URI and cipher modes |
+| `StaxXmlSecurityExamples.signAndVerify` | Streaming RSA/SHA-256 signature, global SHA-256 and per-part SHA-384 digest, canonicalization and transform configuration, outbound/inbound engine provenance |
+| `StaxXmlSecurityExamples.encryptionRoundTrip` | Streaming AES-128-GCM content encryption, RSA-OAEP key transport, separately configured SHA-256 OAEP digest and MGF1-SHA-256 |
+| `JdkXmlSignatureExamples.signAndVerify` | RSA/SHA-256 and two ordered reference digests (SHA-256 and SHA-384), linked from the factories to signing and local validation. Validation of the separately unmarshalled signature stays unresolved. |
 | `JoseExamples.nimbusSignature`, `nimbusEncryption` | Nimbus JOSE HS256 and direct-key A128GCM header configuration, signing, verification and cipher operations |
 | `JoseExamples.jjwtSignature`, `jjwtEncryption` | JJWT HS256 and direct-key A128GCM builder arguments, signed and encrypted content parsing |
 
-These are configured procedures, not observations of production sessions or keys. In particular, operation sites whose receiver or runtime algorithm cannot be proven stay partial or unresolved.
+These are configured procedures, not observations of production sessions or keys. In particular, operation sites whose receiver or runtime algorithm cannot be proven stay partial or unresolved. The StAX examples require the Jakarta XML Binding runtime included in this POM; they stream only in-memory, locally created XML and consume the full inbound reader before returning. The JDK example requires no external XML security provider. Both share canonical algorithm identities with the DOM example, while algorithms supplied by unmarshalling or inbound processing remain unresolved.
 
 ### Phase 10: advanced interprocedural analysis
 
@@ -84,24 +87,25 @@ Change the bundled example resource to vary the RSA candidate. The integration t
 
 The crypto libraries are identified automatically through their resolved Maven coordinates. They remain implementation-side and do not seed an independent scan of all their supported algorithms. Additional evidence may arise from the reached implementation paths. JDK implementation bodies are opaque in this example; JCA/JCE and JSSE call sites still contribute evidence. The target Java release differs from the scanner JDK, so an explicit JDK release diagnostic is expected. Unresolved or unsupported analysis paths in real dependencies may produce additional diagnostics.
 
+The Santuario DOM example attaches a mutable signature element to a DOM tree before signing, so its receiver algorithm is reported as partial. The StAX example retains the configured RSA signature and the SHA-384 digest override when it creates the outbound writer. The writer processes the actual elements later. The inbound reader's algorithms come from the XML and remain unresolved in the CBOM.
+
 ## Optional upload
 
-After generation and review, upload the existing CBOM explicitly:
+After generation and review, upload the existing CBOM to [CBOMkit on Cressida](http://cbomkit.fornax.arpa/):
+
+```shell
+examples/maven-jca-bouncycastle/upload-to-cressida.sh
+```
+
+The script selects the Fornax LAN HTTP endpoint and uses no authentication. It uploads `target/reports/cbom.json` under its versioned Maven PURL by default. An upload with the same identifier replaces the previous record.
+
+For another deployment, invoke the upload goal with that deployment's runtime configuration:
 
 ```shell
 CBOMKIT_BASE_URL=https://your-mnemosyne-server.example \
   mvn -f examples/maven-jca-bouncycastle/pom.xml cbom:upload
 ```
 
-For the [local CBOMkit deployment](../../local-cbomkit/README.md), upload to the loopback API without authentication:
-
-```shell
-CBOMKIT_BASE_URL=http://127.0.0.1:8081 CBOMKIT_AUTH_MODE=none \
-  mvn -f examples/maven-jca-bouncycastle/pom.xml cbom:upload
-```
-
-The existing example project identifier (its Maven PURL) is retained, allowing the expanded document to replace the earlier example inventory. Open the [local frontend](http://127.0.0.1:8001/) to inspect it.
-
-Configure authentication through the documented `CBOMKIT_*` environment variables, not the POM. Upload is not bound to any lifecycle phase. No actual deployment or credentials are required for local generation.
+Configure authentication through the documented `CBOMKIT_*` environment variables. Upload is a separate command. Local generation runs without a repository connection or credentials.
 
 The Java example code uses disposable, randomly generated keys and nonce material; it prints only verification results and output lengths. It is an analysis fixture, not a production key-management implementation.

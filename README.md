@@ -16,7 +16,7 @@ A JVM bytecode-based Cryptographic Bill of Materials (CBOM) scanner, with separa
 | `crypto-rules-bouncycastle` | Bouncy Castle lightweight and post-quantum API rules |
 | `crypto-rules-jsse` | TLS protocol, cipher-suite and handshake rules |
 | `crypto-rules-tink` | Tink templates, predefined parameters and primitive operations |
-| `crypto-rules-santuario` | Apache Santuario XML signatures, digests and encryption |
+| `crypto-rules-santuario` | Apache Santuario DOM/StAX XML security and Java XML Digital Signature (JSR 105) |
 | `crypto-rules-jose` | Independent Nimbus JOSE+JWT and JJWT rule packs |
 | `classpath-scanner` | Standalone scanner orchestration |
 | `analysis-cache` | Optional persistent analysis cache |
@@ -88,6 +88,8 @@ CBOMKIT_BASE_URL=https://cbomkit.example.org ./gradlew uploadCbom --no-configura
 ### Maven
 
 For a complete runnable Maven consumer with the generation goal bound to its lifecycle, see [examples/maven-jca-bouncycastle](examples/maven-jca-bouncycastle/README.md). It exercises JCA/JCE, Bouncy Castle, the Phase 9 JSSE/PQC/Tink/Santuario/JOSE packages, and Phase 10 contextual dispatch, recursion and receiver-state propagation.
+
+For a focused example that produces a Quantum Safe CBOM on Cressida, see the [ML-KEM-768 Maven example](examples/maven-pqc/README.md).
 
 Add the plugin repository and plugin declaration to the consuming project's POM (use the actual absolute repository path):
 
@@ -277,10 +279,16 @@ The default knowledge base includes the following additional packs. Artifact sel
 | `jdk-jca-jce` (extended) | JDK 25 / BC 1.87 names | PQC provider algorithm aliases and selected JDK/BC parameter-specification field constants |
 | `tink` | `com.google.crypto.tink:tink` 1.24.0 | Curated named and predefined key parameters, keyset generation, AEAD/deterministic AEAD/hybrid, MAC and signature interfaces |
 | `santuario` | `org.apache.santuario:xmlsec` 4.0.4 | XML signature and digest URIs, XML encryption and key wrapping, configuration/operation links |
+| `santuario-stax` | `org.apache.santuario:xmlsec` 4.0.4 | Streaming signature/digest, per-part digests, content encryption, key transport, MGF, actions, canonicalization and inbound/outbound processing |
+| `jdk-xml-dsig` | Java `java.xml.crypto` module | JSR 105 signature/digest factories, HMAC parameter specifications, XML transforms and canonicalization, signing and verification |
 | `nimbus-jose` | `com.nimbusds:nimbus-jose-jwt` 10.11 | JWS/JWE header algorithms, JWE content encryption and separate key-management choices, sign/verify/encrypt/decrypt |
 | `jjwt` | `io.jsonwebtoken:jjwt-api` and `jjwt-impl` 0.13.0 | Modern and legacy signing configuration, JWE encryption configuration, token parsing operations with runtime algorithms unresolved |
 
 For example, `SSLContext.getInstance("TLSv1.3")` and a configured `setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"})` use shared protocol identities. The latter preserves the ordered configuration list and candidate alternatives, not an observed negotiation. Tink's `PredefinedAeadParameters.AES128_GCM`, Santuario's `XMLCipher.AES_128_GCM`, and JOSE `A128GCM` converge on the same AES-128-GCM asset. Each occurrence and the originating field/argument remain independently attributable. A parameter-set field such as `MLKEMParameters.ml_kem_768` yields a symbolic reference and a normalized ML-KEM-768 configuration. Dynamic keys do not reveal the parameter set of a signer or KEM instance.
+
+The three XML rule packs share a case-sensitive map of standard algorithm URIs. Equivalent DOM, StAX and JSR 105 selections contribute to the same canonical asset. StAX links properties and per-part settings to the engine factory's argument snapshot. Streaming entry points allow combined actions, and inbound algorithms depend on the stream.
+
+The JSR 105 pack follows the signature method and ordered reference digests through `newSignedInfo` and `newXMLSignature` into local signing and validation. Reference lists can flow through fixed-arity `List.of(...)`, local aliases and bounded helper calls. Signature-only and reference-only validation carry their respective algorithm configuration. Unmarshalled signatures and unproven reference lists remain unresolved. XML canonicalization and transforms are recorded as metadata.
 
 Symbolic evidence is permitted only for an explicitly listed public, static, final reference-valued field, with exact owner, name and descriptor at the selected argument position. No object is loaded or evaluated. The symbolic reference means that the bytecode refers to the documented API constant; it is not a recovered object value. Unapproved fields, dynamic objects and a join with an unknown alternative remain unresolved. The string-list analysis is deliberately narrow: one complete straight-line literal `new String[]{...}` used immediately as the final call argument, at most 16 elements, all approved for that position. General arrays, local/field arrays or nonliteral elements remain unknown, and any unapproved member suppresses the entire list.
 
@@ -404,7 +412,7 @@ All additional evidence uses ordinary CycloneDX string-valued properties with th
 
 | Property | Location and value |
 |---|---|
-| `evidence-version`, `evidence-scope` | BOM: format versions `1` baseline, `2` contextual, `3` configuration-derived, `4` symbolic field/inline string-list, `5` allocation-dispatch/declared-entrypoint/partial helper-return evidence; scope `REFERENCED_ONLY` |
+| `evidence-version`, `evidence-scope` | BOM scope `REFERENCED_ONLY`. Format versions `1` baseline, `2` contextual, `3` configuration-derived, `4` symbolic field and inline string-list, `5` allocation dispatch and contextual extensions, `6` composed configuration provenance |
 | `artifact` | Software component: artifact identity, location, hash scope, classpath role and JDK version |
 | `algorithm`, `candidate-certainties` | Crypto component: canonical internal definition and the set of finding certainties |
 | `finding` | BOM: one JSON record per finding, including candidate refs, exact signatures, original arguments and their names/origins, algorithm status/reason, rule version, receiver correlation, effective parameters and linked finding/root IDs |
@@ -414,31 +422,33 @@ All additional evidence uses ordinary CycloneDX string-valued properties with th
 
 Native evidence occurrences have unique BOM references and JSON `additionalContext` linking their finding ID, artifact BOM reference, certainty and instruction ordinal. Only known candidates produce software-to-crypto `dependsOn` links; alternative/partial-only candidates remain identifiable as candidate evidence, not definitive dependencies. No `provides` relationship or runtime usage is inferred from library presence. Unresolved or non-applicable findings and unclassified calls remain available in the evidence properties without fabricating algorithm assets.
 
-For versions 2–5, consumers can group findings by `occurrence.physicalId` to count physical sites without double-counting contextual observations. The unique contextual occurrence IDs and contextual sites distinguish alternative calling paths, including artifact fingerprints of caller methods. Native occurrence additional context carries the physical ID and calling context as well. Version 3 additionally uses argument evidence status `CONDITIONAL` with approved `values` and `runtimeOverridePossible: true`, and `CONFIGURATION_READ` origins. Algorithm candidates derived from conditional metadata are partial and must not be interpreted as proven runtime procedures. The CycloneDX schema version remains 1.7.
+For versions 2–6, consumers can group findings by `occurrence.physicalId` to count physical sites without double-counting contextual observations. The unique contextual occurrence IDs and contextual sites distinguish alternative calling paths, including artifact fingerprints of caller methods. Native occurrence additional context carries the physical ID and calling context as well. Version 3 additionally uses argument evidence status `CONDITIONAL` with approved `values` and `runtimeOverridePossible: true`, and `CONFIGURATION_READ` origins. Algorithm candidates derived from conditional metadata are partial and must not be interpreted as proven runtime procedures. The CycloneDX schema version remains 1.7.
 
 Evidence version 4 additionally supports `SYMBOL` (`field.owner`, `field.name`, `field.descriptor`, with `SYMBOLIC_REFERENCE` provenance) and `TEXT_LIST` (ordered `values`, with literal origins). A `KNOWN` list of simultaneously enabled choices is distinct from `ALTERNATIVES` of argument values; protocol candidate normalization may separately describe possible selections. Versions 1–3 remain applicable if neither new evidence representation appears.
 
 Evidence version 5 adds optional `rootKind: DECLARED_ENTRYPOINT`, structured `dispatches` (including `allocations`, `selected`, `candidateTargets`, `hasUnknownAlternative`, and the physical call depth/site) to contextual provenance, and argument evidence status `PARTIAL` with approved `values` and reason `UNRESOLVED_HELPER_ALTERNATIVE`. Normalized partial algorithm candidates can carry reason `UNCERTAIN_DISPATCH`. The highest required evidence version is selected when new information appears anywhere in a finding's context or nested operand/receiver origins; older documents remain readable. The overall evidence scope remains `REFERENCED_ONLY` and the selected entrypoint is not a claim of runtime execution.
 
-The export is deterministic for equivalent inputs, including their supplied locations. Reference IDs are content/coordinate based when available; the optional timestamp and serial number are omitted by default. Local artifact paths are intentionally preserved as provenance, so review their suitability before distributing a CBOM. The exporter only serializes the approved evidence model, not actual keys, passwords, IVs, tokens, payloads, general array contents or undisclosed constants. A rule pack must continue to apply the non-secret metadata allowlist when creating evidence.
+Evidence version 6 adds `CONFIGURED_RESULT` source sites, bounded `orderedObjects` at selected list operands, and operation findings with `algorithmSource.kind = CONFIGURATION`. Each source path names the original configuration finding and the ordered intermediate finding IDs. For JSR 105, `referenceDigests` records each proven position with its own algorithm status and source paths. Its `precomputed` field identifies references constructed with a supplied digest, with `null` for ambiguity. The evidence scope remains `REFERENCED_ONLY`, and the CycloneDX schema version remains 1.7.
 
-The live repository tests verify complete JSON storage round trips against CBOMkit 2.3.0. Schema conformance alone does not establish interoperability with other deployments or guarantee frontend rendering of custom evidence; the local CBOM remains the authoritative evidence record.
+Santuario DOM uses `referenceDigests` for ordered `XMLSignature.addDocument()` calls that reach `sign()` or `checkSignatureValue()`. Escaped signatures or DOM views weaken the receiver evidence. An ambiguous reference count leaves the ordered list unresolved. For Santuario StAX, `processOutMessage()` reports the signature and per-part digest settings on a proven outbound signing configuration. The returned writer processes XML later, so the finding carries no signing function claim and the part indexes refer to configuration order. Inbound algorithms supplied by XML remain unresolved.
+
+Each generation assigns a fresh UUID serial number, as recommended by CycloneDX 1.7 and required by the CBOMkit 2.3.0 viewer. Evidence, component references and ordering are deterministic for equivalent inputs. API callers can provide an explicit `CbomExportInput.serialNumber` for controlled reproducibility tests. Timestamps remain optional. Local artifact paths are intentionally preserved as provenance, so review their suitability before distributing a CBOM. The exporter only serializes the approved evidence model, not actual keys, passwords, IVs, tokens, payloads, general array contents or undisclosed constants. A rule pack must continue to apply the non-secret metadata allowlist when creating evidence.
+
+The live repository tests verify complete JSON storage round trips against CBOMkit 2.4.0 on Cressida. Schema conformance alone does not establish interoperability with other deployments or guarantee frontend rendering of custom evidence; the local CBOM remains the authoritative evidence record.
 
 ## Upload an existing CBOM to Mnemosyne
 
 The `cbomkit-client` module implements the upload transport independently from analysis and generation. Its reference contract is the [CBOMkit 2.3.0 OpenAPI specification](https://github.com/cbomkit/cbomkit/blob/2.3.0/openapi.yaml), corroborated by the [release's HTTP integration test](https://github.com/cbomkit/cbomkit/blob/2.3.0/src/test/java/com/ibm/presentation/api/v1/database/CBOMResourceTest.java): send the original JSON document as the body of `POST /api/v1/cbom/{projectIdentifier}`, with `Content-Type: application/json`. HTTP 200 is the documented acknowledgement. The identifier is encoded as one UTF-8 path segment (including any embedded slashes and reserved characters). The upstream [store handler](https://github.com/cbomkit/cbomkit/blob/2.3.0/src/main/java/com/ibm/usecases/database/commands/StoreCBOMCommandHandler.java) replaces an existing record under that identifier; prefer a versioned PURL over an unversioned project name.
 
-### Local CBOMkit instance and live verification
+### CBOMkit on Cressida and live verification
 
-The [local deployment](local-cbomkit/README.md) runs CBOMkit 2.3.0 (repository, full frontend and PostgreSQL) on a local Docker engine. Start it explicitly, then run the integration suite:
+Run the integration suite from the Fornax network against the [Cressida deployment](local-cbomkit/kubernetes/README.md):
 
 ```shell
-docker compose -f local-cbomkit/compose.yaml up -d
-# Wait until http://127.0.0.1:8081/api reports status ok.
 ./gradlew :cbomkit-client:liveIntegrationTest
 ```
 
-Open the [frontend](http://127.0.0.1:8001) to inspect the uploaded synthetic fixtures. The live suite uses the actual scanner and exporter, checks CycloneDX 1.7 and 1.6 uploads and asserts complete storage round trips. It is not part of ordinary builds and never targets production URLs. See the local deployment guide for ports, settings, persistence, the Maven example upload and lifecycle commands.
+The opt-in suite uses the scanner and exporter to check CycloneDX 1.7 and 1.6 uploads and verify complete storage round trips. It targets Cressida directly and leaves two synthetic records under unique versioned identifiers for inspection in the [frontend](http://cbomkit.fornax.arpa/). Ordinary builds use loopback mock servers for upload verification. The [local Compose deployment](local-cbomkit/README.md) remains available for development.
 
 ### Explicit standalone build step
 
@@ -470,7 +480,7 @@ The task has no dependency on scanning or CBOM generation. It is not invoked by 
 | `CBOMKIT_MAX_CBOM_BYTES` | Maximum in-memory snapshot size; default 134217728 bytes. |
 | `CBOMKIT_SPEC_VERSION` | Optional local version restriction (`1.6` or `1.7`); by default both are accepted. |
 
-The upstream OpenAPI document does not prescribe an upload authentication scheme. The configurable modes support deployments that protect their API with a gateway or proxy. Credentials are supplied at runtime rather than through build flags or command-line arguments. Never enable HTTP wire/header logging when using real credentials. Redirects are not followed; the platform's normal TLS certificate and hostname checks remain enabled.
+The upstream OpenAPI document does not prescribe an upload authentication scheme. The configurable modes support deployments that protect their API with a gateway or proxy. Credentials are supplied at runtime rather than through build flags or command-line arguments. Never enable HTTP wire/header logging when using real credentials. Redirects are not followed; the platform's normal TLS certificate and hostname checks remain enabled. Plain HTTP uses HTTP/1.1 to avoid cleartext HTTP/2 upgrade requests through the proxy.
 
 ### Library API
 

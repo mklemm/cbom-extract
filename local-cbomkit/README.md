@@ -1,6 +1,6 @@
 # Local CBOMkit repository and frontend
 
-This is a small, isolated development deployment of [CBOMkit 2.3.0](https://github.com/cbomkit/cbomkit/releases/tag/2.3.0), based on the [upstream Compose configuration](https://github.com/cbomkit/cbomkit/blob/2.3.0/docker-compose.yaml). It uses the official multi-architecture images for the Mnemosyne repository/API and the full CBOMkit web application, with PostgreSQL 16 as persistent storage. The standalone, viewer-only Coeus configuration is **not** used. No SonarQube instance or external compliance service is required for uploading and retrieving a CBOM.
+This is a small, isolated development deployment of [CBOMkit 2.3.0](https://github.com/cbomkit/cbomkit/releases/tag/2.3.0), based on the [upstream Compose configuration](https://github.com/cbomkit/cbomkit/blob/2.3.0/docker-compose.yaml). It runs the full CBOMkit frontend, the Mnemosyne API, PostgreSQL 16 for persistence, and Open Policy Agent for local compliance checks.
 
 ## Start the local instance
 
@@ -19,29 +19,27 @@ Wait for the health endpoint to return `{"status":"ok"}` before uploading. The f
 | Full CBOMkit frontend | [http://127.0.0.1:8001](http://127.0.0.1:8001) |
 | Mnemosyne REST API | [http://127.0.0.1:8081/api](http://127.0.0.1:8081/api) |
 | PostgreSQL | Private Docker network only |
+| Open Policy Agent | Private internal network shared with the backend |
 
 Use the literal `127.0.0.1` address for the browser to match the configured frontend origin. The stack has the Compose project name `cbom-extract-local`, so its containers, network and persistent volumes are separate from other Compose projects. The database and backend data live in Docker-managed named volumes, not in the Git worktree. Both published ports bind to IPv4 loopback; this development setup has no HTTP authentication or TLS and is not intended for remote or production use.
 
-To select non-default ports, export `CBOMKIT_LOCAL_API_PORT` and/or `CBOMKIT_LOCAL_UI_PORT` before running both Compose and the tests. These variables configure the frontend API/WebSocket origins and matching backend CORS origin together. Optionally set `CBOMKIT_LOCAL_DB_PASSWORD` to a custom development-only password before the first database initialization; it is not an API credential. Never commit local credential overrides. A `local-cbomkit/.env` file is ignored by Git, but port overrides must also be exported when running Gradle, which does not read Compose's `.env`. Changing the database password after initialization requires a separate database password change.
+To select non-default ports, export `CBOMKIT_LOCAL_API_PORT` and/or `CBOMKIT_LOCAL_UI_PORT` before running Compose. These variables configure the frontend API/WebSocket origins and matching backend CORS origin together. Optionally set `CBOMKIT_LOCAL_DB_PASSWORD` to a custom development-only password before the first database initialization; it is not an API credential. A `local-cbomkit/.env` file is ignored by Git. Changing the database password after initialization requires a separate database password change.
 
-## Verify the real repository
+## Compliance and viewer notices
 
-With the stack running, explicitly invoke the live suite:
+The bundled CBOMkit 2.3.0 checker dereferences `cryptoProperties` on every component. A software-library component therefore triggers HTTP 500 and the frontend displays **Limited compliance results**. This deployment uses [CBOMkit’s Open Policy Agent integration](https://github.com/cbomkit/cbomkit/tree/2.3.0#external-compliance-evaluation) with a local policy that evaluates cryptographic assets. The policy retains CBOMkit’s basic post-quantum checks and reports unknown when the cryptographic metadata is insufficient. The results are a development assessment.
+
+The policy receives the CBOM over an internal Docker network. Its port is available only to containers on that network. When activating this configuration on an existing installation, run `docker compose -f local-cbomkit/compose.yaml up -d`. Compose waits for the policy to answer before restarting the backend. The backend selects its evaluator at first use, so restart it after replacing a failed policy service. Test the policy from the project root:
 
 ```shell
-./gradlew :cbomkit-client:liveIntegrationTest
+docker compose -f local-cbomkit/compose.yaml run --rm --no-deps opa test /policies
 ```
 
-The tests:
+**Some components are not shown** describes the asset table’s scope. The viewer omits software-library rows from that table. They are still present in the stored CBOM and identify the dependencies that own or use the cryptographic assets.
 
-- Check the repository health endpoint and the frontend's HTTP availability, including the allowed browser origin.
-- Compile a small synthetic Java application using JCA, JSSE and the resolved Bouncy Castle dependency. Scan its binary-only application classes and the dependency JAR, normalize its algorithms (including branch alternatives, a PQC parameter-set symbol, a TLS configured protocol list and incomplete allocation-driven dispatch from a declared entrypoint), generate and validate a CycloneDX 1.7 CBOM with evidence version 5, and upload it using the production `MnemosyneClient`.
-- Upload a separate schema-valid CycloneDX 1.6 fixture using the same client.
-- For both uploads, retrieve the record using its versioned PURL and compare the entire stored `bom` JSON tree to the submitted document. Check that the identifier is present in the recent inventory returned by the repository. This tests that asset, relationship, occurrence, parameter, provenance and uncertainty information survives the actual storage round trip.
+## Live integration tests
 
-The live tests target only `127.0.0.1` (never `CBOMKIT_BASE_URL` or configured production credentials), do not start or stop containers, and fail if the required local services are unavailable. `test` and `check` exclude this suite; they continue to use an isolated loopback mock for upload verification. The live task always executes when requested, even if its inputs have not changed.
-
-Each live run creates two new records with uniquely versioned PURLs in the `net.codesup.cbom.test` group. They are intentionally retained in the local repository so they can be inspected in the frontend; use the frontend or documented API to remove these synthetic records if desired. The tests never replace or delete an existing user's CBOM. JSON equality confirms storage compatibility with the tested release, not that every custom evidence field is rendered in the frontend.
+The project's [opt-in live suite](../README.md#cbomkit-on-cressida-and-live-verification) targets the Cressida deployment. To check a running Compose instance, use its local health endpoint and the explicit upload command below.
 
 ## Upload your generated example CBOM
 
@@ -55,6 +53,8 @@ CBOMKIT_CBOM_FILE=examples/maven-jca-bouncycastle/target/reports/cbom.json \
 ```
 
 This uploads the already generated document under its versioned PURL. Re-uploading the same identifier replaces that record on the repository. Review any artifact provenance and locations before sharing a CBOM with a different deployment.
+
+CBOMkit 2.3.0 displays **Invalid CBOM** for a document without a top-level `serialNumber`. The exporter includes a fresh UUID per generation. To update an older example record, run the Maven example's `process-classes` phase with the current plugin and upload the new file under the same PURL.
 
 The loopback-only backend accepts requests up to 32 MiB to accommodate the expanded Maven example's contextual finding and provenance data (the Quarkus default is 10 MiB). For a larger local inventory, set `CBOMKIT_LOCAL_MAX_BODY_SIZE` to a bounded size such as `64M` and recreate only the backend with `docker compose -f local-cbomkit/compose.yaml up -d --no-deps backend`. The database volume is retained. The Maven example also supports the separate `cbom:upload` goal directly.
 

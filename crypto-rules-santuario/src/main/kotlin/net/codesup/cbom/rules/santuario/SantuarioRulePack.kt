@@ -8,49 +8,46 @@ import net.codesup.cbom.rules.*
 object SantuarioRulePack : CryptoRulePack {
     private const val ROOT = "org/apache/xml/security/"
     private const val DOC = "https://santuario.apache.org/Java/api/"
-    private const val DS = "http://www.w3.org/2000/09/xmldsig#"
-    private const val MORE = "http://www.w3.org/2001/04/xmldsig-more#"
-    private const val ENC = "http://www.w3.org/2001/04/xmlenc#"
-    private const val ENC11 = "http://www.w3.org/2009/xmlenc11#"
-    override val info = RulePackInfo("santuario", "1.0.0", listOf(DOC, "https://www.w3.org/TR/xmldsig-core1/", "https://www.w3.org/TR/xmlenc-core1/"), listOf("xmlsec 4.0.4"))
+    override val info = RulePackInfo("santuario", "1.2.0", listOf(DOC, "https://www.w3.org/TR/xmldsig-core1/", "https://www.w3.org/TR/xmlenc-core1/"), listOf("xmlsec 4.0.4"))
     override val dependencies = listOf(CryptoDependencySelector("org.apache.santuario", "xmlsec"))
 
-    private val signatures = buildMap {
-        put(DS + "rsa-sha1", CanonicalAlgorithms.rsaPkcs1Signature("SHA-1"))
-        put(DS + "hmac-sha1", CanonicalAlgorithms.hmac("SHA-1"))
-        for (bits in listOf(224, 256, 384, 512)) {
-            put(MORE + "rsa-sha$bits", CanonicalAlgorithms.rsaPkcs1Signature("SHA-$bits"))
-            put(MORE + "ecdsa-sha$bits", CryptoAlgorithm("ECDSA-SHA-$bits", "ECDSA", CryptoPrimitive.SIGNATURE, digest = "SHA-$bits"))
-            put(MORE + "hmac-sha$bits", CanonicalAlgorithms.hmac("SHA-$bits"))
-            put("http://www.w3.org/2007/05/xmldsig-more#sha$bits-rsa-MGF1", CanonicalAlgorithms.rsaPss("SHA-$bits"))
-        }
-    }
-    private val digests = mapOf(DS + "sha1" to CanonicalAlgorithms.hash("SHA-1"), ENC + "sha256" to CanonicalAlgorithms.hash("SHA-256"),
-        MORE + "sha224" to CanonicalAlgorithms.hash("SHA-224"), MORE + "sha384" to CanonicalAlgorithms.hash("SHA-384"),
-        ENC + "sha512" to CanonicalAlgorithms.hash("SHA-512"))
-    private val ciphers = buildMap {
-        for (bits in listOf(128, 192, 256)) {
-            put(ENC11 + "aes$bits-gcm", CanonicalAlgorithms.aesGcm(bits))
-            put(ENC + "aes$bits-cbc", CryptoAlgorithm("AES-$bits-CBC", "AES", CryptoPrimitive.BLOCK_CIPHER, mode = "CBC", keySizeBits = bits))
-            put(ENC + "kw-aes$bits", CryptoAlgorithm("AES-$bits-KW", "AES", CryptoPrimitive.BLOCK_CIPHER, mode = "KW", keySizeBits = bits))
-        }
-        put(ENC + "rsa-1_5", CryptoAlgorithm("RSA-PKCS1-1.5", "RSAES-PKCS1", CryptoPrimitive.ASYMMETRIC_CIPHER, padding = "PKCS1-v1_5"))
-        // XML Encryption 1.0 fixes SHA-1 for MGF1 but can specify a digest separately.
-        for (uri in listOf(ENC + "rsa-oaep-mgf1p", ENC11 + "rsa-oaep"))
-            put(uri, CryptoAlgorithm("RSA-OAEP", "RSAES-OAEP", CryptoPrimitive.ASYMMETRIC_CIPHER, padding = "OAEP"))
-    }
+    private val signatures = XmlAlgorithmUris.signatures
+    private val digests = XmlAlgorithmUris.digests
+    private val ciphers = XmlAlgorithmUris.ciphers
     private val signature = ROOT + "signature/XMLSignature"
     private val signatureAlgorithm = ROOT + "algorithms/SignatureAlgorithm"
     private val digest = ROOT + "algorithms/MessageDigestAlgorithm"
     private val cipher = ROOT + "encryption/XMLCipher"
+    private const val REFERENCES = "signatureReferences"
+    private const val TRANSFORMS = "L${ROOT}transforms/Transforms;"
+    private val domTypes = setOf("org/w3c/dom/Document", "org/w3c/dom/Element", "org/w3c/dom/Node")
+    override val mutableParameterTypes = domTypes + (ROOT + "transforms/Transforms")
+    override val auxiliaryEffects = buildMap {
+        val view = CallEffect(ReceiverEffect.PRESERVE, resultProvenance = ResultProvenance(receiver = true))
+        for (owner in listOf(signature, ROOT + "signature/SignedInfo", ROOT + "utils/ElementProxy"))
+            put(MethodSignature(owner, "getElement", "()Lorg/w3c/dom/Element;"), view)
+        put(MethodSignature(signature, "getSignedInfo", "()L${ROOT}signature/SignedInfo;"), view)
+        for (owner in domTypes) {
+            put(MethodSignature(owner, "getFirstChild", "()Lorg/w3c/dom/Node;"), view)
+            put(MethodSignature(owner, "getOwnerDocument", "()Lorg/w3c/dom/Document;"), view)
+        }
+        put(MethodSignature("org/w3c/dom/Document", "getDocumentElement", "()Lorg/w3c/dom/Element;"), view)
+        put(MethodSignature("javax/xml/parsers/DocumentBuilder", "newDocument", "()Lorg/w3c/dom/Document;"),
+            CallEffect(ReceiverEffect.PRESERVE, freshResult = true, instanceFactory = true))
+        put(MethodSignature(ROOT + "transforms/Transforms", "<init>", "(Lorg/w3c/dom/Document;)V"),
+            CallEffect(ReceiverEffect.PRESERVE, borrowedArguments = setOf(0)))
+        put(MethodSignature(ROOT + "transforms/Transforms", "addTransform", "(Ljava/lang/String;)V"),
+            CallEffect(ReceiverEffect.PRESERVE, invalidateDependents = true))
+    }
     private data class AlgorithmRule(val method: MethodSignature, val index: Int, val service: CryptoService, val algorithms: Map<String, CryptoAlgorithm>, val role: ProcedureRole = ProcedureRole.FACTORY)
     private val algorithmRules = buildList {
-        for (suffix in listOf("", "Ljava/security/Provider;", "I", "ILjava/security/Provider;", "Ljava/lang/String;", "Ljava/lang/String;Ljava/security/Provider;", "ILjava/lang/String;"))
+        for (suffix in listOf("", "Ljava/security/Provider;", "I", "ILjava/security/Provider;", "Ljava/lang/String;", "Ljava/lang/String;Ljava/security/Provider;", "ILjava/lang/String;", "ILjava/lang/String;Ljava/security/Provider;Ljava/security/spec/AlgorithmParameterSpec;"))
             add(AlgorithmRule(MethodSignature(signature, "<init>", "(Lorg/w3c/dom/Document;Ljava/lang/String;Ljava/lang/String;$suffix)V"), 2, CryptoService.SIGNATURE, signatures))
         for (suffix in listOf("", "Ljava/security/Provider;", "I", "ILjava/security/Provider;", "Ljava/security/Provider;Ljava/security/spec/AlgorithmParameterSpec;"))
             add(AlgorithmRule(MethodSignature(signatureAlgorithm, "<init>", "(Lorg/w3c/dom/Document;Ljava/lang/String;$suffix)V"), 1, CryptoService.SIGNATURE, signatures))
         add(AlgorithmRule(MethodSignature(digest, "getInstance", "(Lorg/w3c/dom/Document;Ljava/lang/String;)L$digest;"), 1, CryptoService.DIGEST, digests))
-        add(AlgorithmRule(MethodSignature(signature, "addDocument", "(Ljava/lang/String;L${ROOT}transforms/Transforms;Ljava/lang/String;)V"), 2, CryptoService.DIGEST, digests, ProcedureRole.CONFIGURATION))
+        for (suffix in listOf("", "Ljava/lang/String;Ljava/lang/String;"))
+            add(AlgorithmRule(MethodSignature(signature, "addDocument", "(Ljava/lang/String;${TRANSFORMS}Ljava/lang/String;$suffix)V"), 2, CryptoService.DIGEST, digests, ProcedureRole.CONFIGURATION))
         for (suffix in listOf("", "Ljava/lang/String;", "Ljava/lang/String;Ljava/lang/String;"))
             add(AlgorithmRule(MethodSignature(cipher, "getInstance", "(Ljava/lang/String;$suffix)L$cipher;"), 0, CryptoService.CIPHER, ciphers))
         add(AlgorithmRule(MethodSignature(cipher, "getInstance", "(L${ROOT}encryption/Serializer;Ljava/lang/String;)L$cipher;"), 1, CryptoService.CIPHER, ciphers))
@@ -62,10 +59,19 @@ object SantuarioRulePack : CryptoRulePack {
 
     override val rules = cryptoRules({ "$DOC$it.html" }, ::standardReceiverEffect) {
         for ((method, index, service, algorithms, role) in algorithmRules) rule(method.owner, method.name, method.descriptor, role, service,
-            effect = if (role == ProcedureRole.CONFIGURATION) CallEffect(ReceiverEffect.PRESERVE) else null) { call ->
+            effect = when {
+                method.name == "addDocument" -> referenceEffect(setOf(1))
+                method.owner == signature -> CallEffect(ReceiverEffect.INITIALIZE,
+                    borrowedArguments = setOf(0), capturedArguments = setOf(0))
+                else -> null
+            }) { call ->
             val (algorithm, source) = call.algorithmFrom(index) { (it as? MetadataValue.Text)?.value?.let(algorithms::get) }
             ProcedureNormalization(algorithm, source, listOf(call.parameter(index, ParameterRole.ALGORITHM)))
         }
+        for ((descriptor, borrowed) in listOf("(Ljava/lang/String;)V" to emptySet(),
+            "(Ljava/lang/String;$TRANSFORMS)V" to setOf(1)))
+            rule(signature, "addDocument", descriptor, ProcedureRole.CONFIGURATION, CryptoService.DIGEST,
+                effect = referenceEffect(borrowed)) { fixedAlgorithm(digests.getValue(XmlAlgorithmUris.DS + "sha1"), signature) }
         // Parsing or choosing a cipher without an explicit algorithm cannot establish a procedure.
         rule(cipher, "getInstance", "()L$cipher;", ProcedureRole.FACTORY, CryptoService.CIPHER) { receiverProcedure() }
         rule(cipher, "init", "(ILjava/security/Key;)V", ProcedureRole.CONFIGURATION, CryptoService.CIPHER) { call ->
@@ -89,6 +95,24 @@ object SantuarioRulePack : CryptoRulePack {
             Operation(cipher, "decryptKey", "(L${ROOT}encryption/EncryptedKey;Ljava/lang/String;)Ljava/security/Key;", CryptoService.CIPHER, CryptoFunction.UNWRAP_KEY),
             Operation(cipher, "decryptKey", "(L${ROOT}encryption/EncryptedKey;)Ljava/security/Key;", CryptoService.CIPHER, CryptoFunction.UNWRAP_KEY),
         )) rule(owner, name, descriptor, ProcedureRole.OPERATION, service) { receiverProcedure(functions = setOf(function)) }
+    }
+
+    private fun referenceEffect(transforms: Set<Int>) = CallEffect(ReceiverEffect.APPEND, configurationSlot = REFERENCES,
+        borrowedArguments = transforms, capturedArguments = transforms)
+
+    override fun correlate(finding: CryptoFinding, sources: CreationSourceLookup): CryptoFinding {
+        val invocation = finding.occurrence.invocation
+        if (finding.role != ProcedureRole.OPERATION || invocation.match.declaration.owner != signature) return finding
+        val state = invocation.receiverState?.definiteCandidate() ?: return finding
+        val constructors = sources.resolve(finding, invocation.receiverState)
+        if (constructors.hasUnknownAlternative || constructors.findings.any { it.rule.pack.id != info.id || it.role != ProcedureRole.FACTORY })
+            return finding
+        val references = state.additions(REFERENCES)?.mapIndexed { index, calls ->
+            val configurations = sources.reaching(finding, calls)
+            digestEvidence(index, configurations.findings.map { it to ConfigurationPath(it.id, emptyList()) },
+                configurations.hasUnknownAlternative)
+        } ?: return finding
+        return finding.copy(procedure = finding.procedure.copy(referenceDigests = references))
     }
     private data class Operation(val owner: String, val name: String, val descriptor: String, val service: CryptoService, val function: CryptoFunction)
 }

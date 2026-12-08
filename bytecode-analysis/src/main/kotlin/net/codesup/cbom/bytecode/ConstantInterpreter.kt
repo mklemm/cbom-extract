@@ -4,6 +4,7 @@ import net.codesup.cbom.analysis.ArgumentOrigin
 import net.codesup.cbom.analysis.FieldOriginKind
 import net.codesup.cbom.analysis.FieldSignature
 import net.codesup.cbom.analysis.CallEffect
+import net.codesup.cbom.analysis.CallEffectLookup
 import net.codesup.cbom.analysis.ObjectIdentity
 import net.codesup.cbom.analysis.ObjectIdentityKind
 import net.codesup.cbom.analysis.PhysicalCallSite
@@ -26,6 +27,7 @@ internal class ConstantInterpreter(
     private val initialParameters: Map<Int, PropagatedValue> = emptyMap(),
     private val configuration: ClassBytecodeLookup = ClassBytecodeLookup.EMPTY,
     private val propertiesReads: Map<MethodInsnNode, String> = emptyMap(),
+    private val effectLookup: CallEffectLookup = CallEffectLookup.EMPTY,
     private val helperReturn: ((MethodInsnNode, List<PropagatedValue>) -> PropagatedValue?)? = null,
 ) : Interpreter<PropagatedValue>(ASM9) {
     private val basic = BasicInterpreter()
@@ -34,7 +36,11 @@ internal class ConstantInterpreter(
 
     override fun newParameterValue(isInstanceMethod: Boolean, local: Int, type: Type): PropagatedValue? =
         newValue(type)?.let { value ->
-            val seeded = initialParameters[local]?.copy(shape = value.shape) ?: value
+            val seeded = initialParameters[local]?.copy(shape = value.shape)
+                ?: if (type.sort == Type.OBJECT && effectLookup.tracksMutableParameter(type.internalName)) {
+                    val identity = ObjectIdentity(debug.signature, local, ObjectIdentityKind.MUTABLE_PARAMETER, debug.context)
+                    value.copy(references = ObjectReferences(setOf(identity)))
+                } else value
             debug.parameterOrigin(local)?.let { origin -> seeded.copy(origins = seeded.origins + origin) } ?: seeded
         }
 
@@ -101,7 +107,8 @@ internal class ConstantInterpreter(
         val constants = calculate(listOf(value))
         val candidates = evaluateDispatchCandidates(listOf(value), ::calculate)
         return if (insn.opcode == CHECKCAST) PropagatedValue(shape, constants,
-            value.origins + operation(insn, unaryLabel(insn.opcode)), value.references, value.configurationDependent, candidates)
+            value.origins + operation(insn, unaryLabel(insn.opcode)), value.references, value.configurationDependent, candidates,
+            value.orderedElements, value.containedReferences)
         else PropagatedValue(shape, constants, value.origins + operation(insn, unaryLabel(insn.opcode)),
             configurationDependent = value.configurationDependent, dispatchCandidates = candidates)
     }
@@ -123,6 +130,17 @@ internal class ConstantInterpreter(
 
     override fun naryOperation(insn: AbstractInsnNode, values: List<PropagatedValue>): PropagatedValue? {
         val shape = basic.naryOperation(insn, values.map { it.shape }) ?: return null
+        if (insn is MethodInsnNode && insn.isFixedListFactory()) {
+            val elements = values.takeUnless { inputs -> inputs.any { it.constants?.singleOrNull() == Constant.NullValue } }
+                ?.map { it.references }
+            val contained = values.fold(ObjectReferences()) { refs, value ->
+                refs.merge(value.reachableReferences(), MAX_CAPTURED_REFERENCES)
+            }
+            val origins = values.fold(Origins()) { acc, value -> acc + value.origins } +
+                operation(insn, "java/util/List.of")
+            return PropagatedValue(shape, origins = origins, configurationDependent = values.any { it.configurationDependent },
+                orderedElements = elements, containedReferences = contained)
+        }
         if (insn is MethodInsnNode && configuration.configuration.active) {
             if (insn.isClasspathLoader()) {
                 val type = values.singleOrNull()?.takeUnless { it.configurationDependent }?.constants?.singleOrNull() as? Constant.ClassLiteral
@@ -175,8 +193,9 @@ internal class ConstantInterpreter(
         }
         val origins = values.fold(Origins()) { acc, value -> acc + value.origins } + operation(insn, label)
         val conditional = values.any { it.configurationDependent }
-        return if (shape.isReference && effects[insn]?.freshResult == true)
-            PropagatedValue(shape, constants, origins, reference(insn, ObjectIdentityKind.FACTORY_RESULT), conditional, candidates)
+        val resultKind = effects[insn]?.resultKind
+        return if (shape.isReference && resultKind != null)
+            PropagatedValue(shape, constants, origins, reference(insn, resultKind), conditional, candidates)
         else PropagatedValue(shape, constants, origins, configurationDependent = conditional, dispatchCandidates = candidates)
     }
 
@@ -187,9 +206,14 @@ internal class ConstantInterpreter(
         if (first == second) return first
         val shape = basic.merge(first.shape, second.shape)
         val constants = if (first.shape == second.shape) mergeConstants(first.constants, second.constants) else null
+        val left = first.orderedElements
+        val right = second.orderedElements
+        val elements = if (left != null && right != null && left.size == right.size)
+            left.zip(right) { a, b -> a.merge(b) } else null
         return PropagatedValue(shape, constants, first.origins + second.origins, first.references.merge(second.references),
             first.configurationDependent || second.configurationDependent,
-            if (first.shape == second.shape) mergeDispatchCandidates(first, second) else null)
+            if (first.shape == second.shape) mergeDispatchCandidates(first, second) else null, elements,
+            first.containedReferences.merge(second.containedReferences, MAX_CAPTURED_REFERENCES))
     }
 
     private fun reference(insn: AbstractInsnNode, kind: ObjectIdentityKind, allocatedType: String? = null): ObjectReferences {

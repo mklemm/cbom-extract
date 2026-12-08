@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: opa
+spec:
+  selector:
+    app: cbomkit-opa
+  ports:
+    - name: http
+      port: 8181
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cbomkit-opa
+  template:
+    metadata:
+      labels:
+        app: cbomkit-opa
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: opa
+          image: docker.io/openpolicyagent/opa:1.15.1
+          args: [run, --server, --addr=0.0.0.0:8181, /policies/quantum_safe.rego]
+          ports:
+            - name: http
+              containerPort: 8181
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: policy
+              mountPath: /policies
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: cbomkit-opa-policy

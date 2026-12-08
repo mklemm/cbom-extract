@@ -11,6 +11,7 @@ asm = "9.11.1"
 bouncycastle = "1.87"
 tink = "1.24.0"
 santuario = "4.0.4"
+jaxbRuntime = "4.0.5"
 nimbus = "10.11"
 jjwt = "0.13.0"
 junitPlatform = "1.14.4"
@@ -32,6 +33,7 @@ asm-analysis = { module = "org.ow2.asm:asm-analysis", version.ref = "asm" }
 bouncycastle-provider = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 tink-core = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 santuario-xmlsec = { module = "org.apache.santuario:xmlsec", version.ref = "santuario" }
+jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version.ref = "jaxbRuntime" }
 nimbus-jose = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus" }
 jjwt-api = { module = "io.jsonwebtoken:jjwt-api", version.ref = "jjwt" }
 jjwt-impl = { module = "io.jsonwebtoken:jjwt-impl", version.ref = "jjwt" }

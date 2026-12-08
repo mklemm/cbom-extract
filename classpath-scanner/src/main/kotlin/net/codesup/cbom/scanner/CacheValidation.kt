@@ -32,10 +32,13 @@ internal object CacheValidation {
         val matched = matcher.match(call.invoked, call.kind) ?: return false
         if (call.instructionIndex < 0 || (call.context != null) != contextual ||
             !methodExists(call.caller, index) || matched.declaration != call.match.declaration ||
-            matched.targets != call.match.targets) return false
+            matched.targets != call.match.targets || (call.receiverState?.retainedInputs?.size ?: 0) > 32) return false
         if (call.analysisContexts().any { !context(it, index) }) return false
         return call.arguments.withIndex().all { (position, arg) ->
             if (position != arg.index) return@all false
+            if (arg.orderedObjects?.let { states ->
+                    arg.descriptor != "Ljava/util/List;" || states.size > 10 || states.any { it.candidates.size > 8 }
+                } == true) return@all false
             val values = when (val evidence = arg.evidence) {
                 is ArgumentEvidence.Known -> setOf(evidence.value)
                 is ArgumentEvidence.Alternatives -> evidence.values.takeIf { it.isNotEmpty() } ?: return@all false

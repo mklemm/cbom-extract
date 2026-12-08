@@ -11,6 +11,7 @@ import org.objectweb.asm.*
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
@@ -42,7 +43,8 @@ class PersistentCacheTest {
         // Recreate both the scanner and the store to demonstrate on-disk reuse.
         val hot = ClasspathScanner(cache = PersistentAnalysisCache(root)).scan(cp, targets, analysisBoundary = boundary)
         assertEquals(fresh, hot.semantic())
-        assertEquals(export(fresh), export(hot))
+        val serialNumber = UUID.randomUUID()
+        assertEquals(export(fresh, serialNumber), export(hot, serialNumber))
         for (kind in CacheKind.entries) assertTrue(hot.counts(kind).hits > 0, "$kind: ${hot.cacheStatistics}")
         assertEquals(0, hot.cacheStatistics!!.writes)
         for (file in files(store)) {
@@ -226,8 +228,9 @@ class PersistentCacheTest {
     private fun ScanResult.semantic() = copy(cacheStatistics = null)
     private fun ScanResult.counts(kind: CacheKind) = requireNotNull(cacheStatistics).byKind.getValue(kind)
     private fun files(store: PersistentAnalysisCache) = Files.list(store.entriesDirectory).use { it.toList() }
-    private fun export(result: ScanResult) = CycloneDxExporter().generate(CbomExportInput(app, result.cryptoInventory,
-        result.artifacts.map { it.provenance() }, diagnostics = result.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) }))
+    private fun export(result: ScanResult, serialNumber: UUID) = CycloneDxExporter().generate(CbomExportInput(app, result.cryptoInventory,
+        result.artifacts.map { it.provenance() }, diagnostics = result.diagnostics.map { ExportDiagnostic(it.code.name, it.location, it.message) },
+        serialNumber = serialNumber))
 
     private fun classpath(temp: Path): Classpath {
         val appJar = temp.resolve("app.jar")

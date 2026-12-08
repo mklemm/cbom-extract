@@ -31,6 +31,7 @@ import java.security.MessageDigest
 import java.util.Date
 import java.util.HexFormat
 import java.util.Locale
+import java.util.UUID
 
 class CbomValidationException(val errors: List<String>) :
     IllegalArgumentException("Invalid CycloneDX 1.7 CBOM: ${errors.joinToString("; ")}")
@@ -146,6 +147,8 @@ class CycloneDxExporter {
 
         val properties = buildList {
             add(Property(CbomProperties.EVIDENCE_VERSION, when {
+                inventory.findings.any { it.procedure.referenceDigests != null || it.procedure.algorithmSource is AlgorithmSource.Configuration } ||
+                    occurrences.any { it.invocation.hasConfigurationFlow() } -> "6"
                 occurrences.any { occurrence -> occurrence.invocation.arguments.any { it.evidence is ArgumentEvidence.Partial } || occurrence.invocation.analysisContexts().any {
                     it.dispatches.isNotEmpty() || it.rootKind != ContextRootKind.REFERENCE_SLICE
                 } } -> "5"
@@ -179,7 +182,7 @@ class CycloneDxExporter {
         }
         return Bom().apply {
             version = 1
-            serialNumber = input.serialNumber?.let { "urn:uuid:$it" }
+            serialNumber = "urn:uuid:${input.serialNumber ?: UUID.randomUUID()}"
             metadata = Metadata().apply {
                 component = application
                 timestamp = input.timestamp?.let(Date::from)
@@ -362,6 +365,13 @@ class CycloneDxExporter {
         Registry(enumValues("algorithmFamiliesEnum"), enumValues("ellipticCurvesEnum"))
     }
 }
+
+private fun Invocation.hasConfigurationFlow(): Boolean =
+    producedObject?.kind == ObjectIdentityKind.CONFIGURED_RESULT || receiverState.hasConfiguredResult() ||
+        arguments.any { it.orderedObjects != null || it.objectState.hasConfiguredResult() }
+
+private fun ObjectStateEvidence?.hasConfiguredResult(): Boolean =
+    this?.candidates?.any { it.identity.kind == ObjectIdentityKind.CONFIGURED_RESULT } == true
 
 private fun candidates(value: AlgorithmEvidence): List<Pair<CryptoAlgorithm, CandidateCertainty>> = when (value) {
     is AlgorithmEvidence.Known -> listOf(value.algorithm to CandidateCertainty.KNOWN)

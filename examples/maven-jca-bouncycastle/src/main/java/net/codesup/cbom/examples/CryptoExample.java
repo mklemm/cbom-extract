@@ -52,6 +52,9 @@ public final class CryptoExample {
         System.out.println("Tink named AEAD round trip: " + TinkExamples.namedAeadRoundTrip(message));
         System.out.println("Santuario XML signature verified: " + SantuarioExamples.signAndVerify("Public example"));
         System.out.println("Santuario XML encryption round trip: " + SantuarioExamples.encryptionRoundTrip("Public example"));
+        System.out.println("Santuario StAX XML signature verified: " + StaxXmlSecurityExamples.signAndVerify("Public example"));
+        System.out.println("Santuario StAX XML encryption round trip: " + StaxXmlSecurityExamples.encryptionRoundTrip("Public example"));
+        System.out.println("JDK XML signature verified: " + JdkXmlSignatureExamples.signAndVerify("Public example"));
         System.out.println("Nimbus JWS verified: " + JoseExamples.nimbusSignature(message));
         System.out.println("Nimbus JWE round trip: " + JoseExamples.nimbusEncryption(message));
         System.out.println("JJWT JWS verified: " + JoseExamples.jjwtSignature());

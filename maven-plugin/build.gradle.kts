@@ -41,6 +41,7 @@ dependencies {
     add(exampleRuntime.name, libs.bouncycastle.provider)
     add(exampleRuntime.name, libs.tink.core)
     add(exampleRuntime.name, libs.santuario.xmlsec)
+    add(exampleRuntime.name, libs.jaxb.runtime)
     add(exampleRuntime.name, libs.nimbus.jose)
     add(exampleRuntime.name, libs.jjwt.api)
     add(exampleRuntime.name, libs.jjwt.impl)

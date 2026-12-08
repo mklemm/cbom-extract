@@ -66,7 +66,14 @@ internal class ReceiverFlow(
             }
         }
         return try {
-            enqueue(0, State(initialObjects))
+            val parameterIds = frames[0]?.let { entry ->
+                (0 until entry.locals).flatMap { entry.getLocal(it).references.identities }
+            }.orEmpty().filterTo(linkedSetOf()) { it.kind == ObjectIdentityKind.MUTABLE_PARAMETER &&
+                it.caller == caller && it.context == context }
+            // Independent entry parameters may expose the same mutable representation.
+            val parameters = parameterIds.associateWith { ObjectStateCandidate(it, ABSENT, emptyMap(),
+                capturedInputs = parameterIds - it) }
+            enqueue(0, State(parameters + initialObjects))
             var work = 0
             while (queue.isNotEmpty()) {
                 if (++work > 50_000) throw BudgetExceeded()
@@ -89,15 +96,31 @@ internal class ReceiverFlow(
 
     fun snapshot(index: Int, value: PropagatedValue?): ObjectStateEvidence? {
         if (value == null || !value.shape.isReference) return null
-        val refs = value.references
-        val state = states[index]
-        val candidates = refs.identities.mapNotNull { state?.objects?.get(it) }
-            .sortedWith(compareBy({ it.identity.caller.toString() }, { it.identity.instructionIndex }, { it.identity.context.toString() }))
-        return ObjectStateEvidence(candidates, refs.unknown || state == null || candidates.size != refs.identities.size)
+        return snapshot(index, value.references)
     }
 
-    fun receiver(index: Int, argumentCount: Int): ObjectStateEvidence? =
-        snapshot(index, stack(index, argumentCount))
+    fun orderedSnapshot(index: Int, argument: Int, value: PropagatedValue?): List<ObjectStateEvidence>? {
+        val ordered = effects[instructions[index]]?.resultProvenance?.orderedArguments.orEmpty()
+        return if (argument in ordered) value?.orderedElements?.map { snapshot(index, it) } else null
+    }
+
+    private fun snapshot(index: Int, refs: ObjectReferences, includeRetained: Boolean = false): ObjectStateEvidence {
+        val state = states[index]
+        fun states(ids: Collection<ObjectIdentity>) = ids.mapNotNull { id ->
+            state?.objects?.get(id)?.let { it.copy(capturedInputs = emptySet()) }
+        }.sortedWith(compareBy({ it.identity.caller.toString() }, { it.identity.instructionIndex }, { it.identity.context.toString() }))
+        val candidates = states(refs.identities)
+        val retained = if (includeRetained && state != null) {
+            val inputs = capturedObjects(state.objects, refs.identities) - refs.identities
+            if (inputs.size <= 32) states(inputs) else emptyList()
+        } else emptyList()
+        return ObjectStateEvidence(candidates, refs.unknown || state == null || candidates.size != refs.identities.size, retained)
+    }
+
+    fun receiver(index: Int, argumentCount: Int): ObjectStateEvidence? = stack(index, argumentCount)
+        ?.takeIf { it.shape.isReference }?.let {
+            snapshot(index, it.references, effects[instructions[index]]?.snapshotRetainedInputs == true)
+        }
 
     fun stateAt(index: Int): Map<ObjectIdentity, ObjectStateCandidate>? = states[index]?.objects
 
@@ -112,7 +135,7 @@ internal class ReceiverFlow(
         if (states[index] == null) return null
         val insn = instructions[index] as? MethodInsnNode ?: return null
         val effect = effects[insn] ?: return null
-        if (effect.freshResult) return identity(index, ObjectIdentityKind.FACTORY_RESULT)
+        effect.resultKind?.let { return identity(index, it) }
         if (effect.receiver != ReceiverEffect.INITIALIZE) return null
         val refs = stack(index, Type.getArgumentTypes(insn.desc).size)?.references ?: return null
         return refs.identities.singleOrNull()?.takeUnless { refs.unknown }
@@ -136,17 +159,19 @@ internal class ReceiverFlow(
         val insn = instructions[index]
         val objects = before.objects.toMutableMap()
         fun invalidate(value: PropagatedValue?) {
-            val refs = value?.references ?: return
-            val candidates = if (refs.overflow) objects.keys.toList() else refs.identities
-            for (id in candidates) objects[id]?.let { objects[id] = it.copy(invalidated = true) }
+            val refs = value?.reachableReferences() ?: return
+            invalidateObjects(objects, if (refs.overflow) objects.keys.toSet() else refs.identities)
         }
-        fun allocate(kind: ObjectIdentityKind, creation: ReachingCalls) {
+        fun allocate(kind: ObjectIdentityKind, creation: ReachingCalls, inputs: ObjectReferences = ObjectReferences()) {
             val id = identity(index, kind)
-            val next = ObjectStateCandidate(id, creation, emptyMap(), repeated = isRepeatedSite(index))
+            val next = ObjectStateCandidate(id, creation, emptyMap(), repeated = isRepeatedSite(index),
+                invalidated = inputs.overflow || inputs.identities.any { objects[it]?.invalidated == true },
+                capturedInputs = inputs.identities)
             objects[id] = if (next.repeated) objects[id]?.let { joinObjectStates(it, next) } ?: next else next
         }
         if (insn.opcode == NEW && !exceptional) allocate(ObjectIdentityKind.ALLOCATION, ReachingCalls(mayBeAbsent = true))
         if (insn is MethodInsnNode) {
+            if (insn.isFixedListFactory()) return before
             val effect = effects[insn] ?: CallEffect.UNKNOWN
             // Exceptional exits may have partially changed arguments; keep the existing
             // conservative invalidation rather than applying a normal-return summary.
@@ -157,22 +182,50 @@ internal class ReceiverFlow(
             for (arg in 0 until count) if (arg !in effect.borrowedArguments) invalidate(stack(index, count - 1 - arg))
             val refs = receiver?.references
             if (exceptional || effect.receiver == ReceiverEffect.UNKNOWN) invalidate(receiver)
-            else if (refs != null && effect.receiver in setOf(ReceiverEffect.INITIALIZE, ReceiverEffect.CONFIGURE)) {
+            else if (refs != null && (effect.receiver in setOf(ReceiverEffect.INITIALIZE, ReceiverEffect.CONFIGURE, ReceiverEffect.APPEND) ||
+                    effect.capturedArguments.isNotEmpty())) {
                 if (refs.overflow) invalidate(receiver)
+                val captured = effect.capturedArguments.fold(ObjectReferences()) { inputs, arg ->
+                    inputs.merge(stack(index, count - 1 - arg)?.reachableReferences() ?: ObjectReferences(), MAX_CAPTURED_REFERENCES)
+                }
+                if (refs.identities.isEmpty() || refs.unknown) invalidateObjects(objects, captured.identities)
                 for (id in refs.identities) {
                     val prior = objects[id] ?: continue
                     val definite = refs.identities.size == 1 && !refs.unknown && !prior.repeated
                     val event = event(index)
-                    if (effect.receiver == ReceiverEffect.INITIALIZE) {
-                        objects[id] = prior.copy(creation = if (definite) event else joinCalls(prior.creation, event))
-                    } else {
-                        val slot = requireNotNull(effect.configurationSlot)
-                        val config = if (definite) event else joinCalls(prior.configuration[slot] ?: ABSENT, event)
-                        objects[id] = prior.copy(configuration = prior.configuration + (slot to config))
+                    val updated = when (effect.receiver) {
+                        ReceiverEffect.INITIALIZE -> prior.copy(creation = if (definite) event else joinCalls(prior.creation, event))
+                        ReceiverEffect.CONFIGURE -> {
+                            val slot = requireNotNull(effect.configurationSlot)
+                            val config = if (definite) event else joinCalls(prior.configuration[slot] ?: ABSENT, event)
+                            prior.copy(configuration = prior.configuration + (slot to config))
+                        }
+                        ReceiverEffect.APPEND -> {
+                            val slot = requireNotNull(effect.configurationSlot)
+                            val size = prior.additions(slot)?.size
+                            val position = size?.takeIf { definite && !isRepeatedSite(index) && it < 16 }?.toString() ?: "*"
+                            prior.copy(configuration = prior.configuration + ("$slot/$position" to event))
+                        }
+                        else -> prior
                     }
+                    objects[id] = updated.copy(capturedInputs = updated.capturedInputs + captured.identities,
+                        invalidated = updated.invalidated || captured.overflow || captured.identities.any { objects[it]?.invalidated == true })
                 }
             }
-            if (effect.freshResult && !exceptional) allocate(ObjectIdentityKind.FACTORY_RESULT, event(index))
+            if (effect.invalidateDependents && refs != null) {
+                invalidateObjects(objects, objects.values.filter { it.capturedInputs.any(refs.identities::contains) }
+                    .mapTo(linkedSetOf()) { it.identity })
+            }
+            val resultKind = effect.resultKind
+            if (resultKind != null && !exceptional) {
+                val provenance = effect.resultProvenance
+                var inputs = if (provenance?.receiver == true) receiver?.reachableReferences() ?: ObjectReferences() else ObjectReferences()
+                for (arg in provenance?.arguments.orEmpty()) {
+                    val refs = stack(index, count - 1 - arg)?.reachableReferences() ?: continue
+                    inputs = inputs.merge(refs, MAX_CAPTURED_REFERENCES)
+                }
+                allocate(resultKind, event(index), inputs)
+            }
         } else if (insn is InvokeDynamicInsnNode) {
             for (arg in Type.getArgumentTypes(insn.desc).indices) invalidate(stack(index, arg))
         } else when (insn.opcode) {
@@ -200,7 +253,34 @@ internal fun joinObjectStates(a: ObjectStateCandidate, b: ObjectStateCandidate) 
     },
     repeated = a.repeated || b.repeated,
     invalidated = a.invalidated || b.invalidated,
+    capturedInputs = a.capturedInputs + b.capturedInputs,
 )
+
+/** Escaping a composed result can expose its components, and escaping a component can
+ * invalidate any result that depends on its configuration. */
+internal fun invalidateObjects(objects: MutableMap<ObjectIdentity, ObjectStateCandidate>, ids: Set<ObjectIdentity>) {
+    if (ids.isEmpty()) return
+    val affected = ids.toMutableSet()
+    var changed: Boolean
+    do {
+        val previous = affected.size
+        for ((id, candidate) in objects) {
+            if (id in affected) affected.addAll(candidate.capturedInputs)
+            else if (candidate.capturedInputs.any { it in affected }) affected.add(id)
+        }
+        changed = affected.size != previous
+    } while (changed)
+    for (id in affected) objects[id]?.let { if (!it.invalidated) objects[id] = it.copy(invalidated = true) }
+}
+
+internal fun capturedObjects(objects: Map<ObjectIdentity, ObjectStateCandidate>, roots: Collection<ObjectIdentity>): Set<ObjectIdentity> {
+    val visited = roots.toMutableSet()
+    val pending = ArrayDeque(visited)
+    while (pending.isNotEmpty()) for (input in objects[pending.removeFirst()]?.capturedInputs.orEmpty()) {
+        if (visited.add(input)) pending.addLast(input)
+    }
+    return visited
+}
 
 private fun joinCalls(a: ReachingCalls, b: ReachingCalls): ReachingCalls {
     val candidates = a.instructionIndices + b.instructionIndices

@@ -24,8 +24,9 @@ data class CbomExportInput(
     val applicationArtifact: ArtifactProvenance? = null,
     val dependencies: List<SoftwareDependency> = emptyList(),
     val diagnostics: List<ExportDiagnostic> = emptyList(),
-    /** Deliberately absent by default for reproducible output. */
+    /** Optional generation timestamp. */
     val timestamp: Instant? = null,
+    /** Explicit document identity. By default each generation receives a fresh UUID. */
     val serialNumber: UUID? = null,
 )
 

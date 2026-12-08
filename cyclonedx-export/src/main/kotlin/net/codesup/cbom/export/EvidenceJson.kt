@@ -26,7 +26,13 @@ internal class EvidenceJson(private val mapper: ObjectMapper, private val artifa
         "candidateAssets" to assets.sortedBy { it.first }.map { (ref, certainty) ->
             record("bomRef" to ref, "certainty" to certainty.name)
         },
-    )
+    ).let { fields ->
+        val references = finding.procedure.referenceDigests?.map { reference ->
+            record("index" to reference.index, "algorithm" to algorithmEvidence(reference.algorithm),
+                "sources" to configurationSources(reference.sources), "precomputed" to reference.precomputed)
+        }
+        if (references == null) fields else fields + ("referenceDigests" to references)
+    }
 
     fun unclassified(value: UnclassifiedOccurrence) = record(
         "occurrence" to occurrence(value.occurrence),
@@ -86,9 +92,13 @@ internal class EvidenceJson(private val mapper: ObjectMapper, private val artifa
         is AlgorithmSource.Argument -> record("kind" to "ARGUMENT", "argument" to argument(value.argument))
         is AlgorithmSource.ApiType -> record("kind" to "API_TYPE", "owner" to value.owner)
         is AlgorithmSource.Receiver -> record("kind" to "RECEIVER", "factoryFindingIds" to value.factoryFindingIds.sorted())
+        is AlgorithmSource.Configuration -> record("kind" to "CONFIGURATION", "sources" to configurationSources(value.sources))
         AlgorithmSource.UnlinkedReceiver -> record("kind" to "UNLINKED_RECEIVER")
         AlgorithmSource.NotApplicable -> record("kind" to "NOT_APPLICABLE")
     }
+
+    private fun configurationSources(sources: Set<ConfigurationPath>) =
+        sources.map { record("sourceFindingId" to it.sourceFindingId, "viaFindingIds" to it.viaFindingIds) }.sortedBy(::json)
 
     private fun argument(value: InvocationArgument) = record(
         "index" to value.index, "descriptor" to value.descriptor, "evidence" to argumentEvidence(value.evidence),
@@ -97,7 +107,10 @@ internal class EvidenceJson(private val mapper: ObjectMapper, private val artifa
         "semanticLabels" to value.semanticLabels.map { (key, label) ->
             record("value" to metadata(key), "label" to label)
         }.sortedBy(::json), "objectState" to value.objectState?.let(::objectState),
-    )
+    ).let { fields ->
+        val objects = value.orderedObjects?.map(::objectState)
+        if (objects == null) fields else fields + ("orderedObjects" to objects)
+    }
 
     private fun argumentEvidence(value: ArgumentEvidence): Map<String, Any?> = when(value) {
         is ArgumentEvidence.Known -> record("status" to "KNOWN", "value" to metadata(value.value))

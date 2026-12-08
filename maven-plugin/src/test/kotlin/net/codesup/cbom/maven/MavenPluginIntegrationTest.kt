@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import net.codesup.cbom.integration.fixture.BuildAdapterFixture
 import net.codesup.cbom.integration.fixture.BuildAdapterFixture.Companion.Coordinate
 import net.codesup.cbom.integration.fixture.MockUpload
+import net.codesup.cbom.integration.fixture.assertEquivalentRegeneratedCbom
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -42,18 +43,22 @@ class MavenPluginIntegrationTest {
         val resource = project.resolve("target/classes/crypto-example.properties")
         assertTrue(Files.readString(resource).contains("rsa.key.bits=2048"))
         MavenExampleCbomAssertions(file).verify()
+        val demonstration = runExample(project)
+        assertTrue(demonstration.contains("Santuario StAX XML signature verified: true"), demonstration)
+        assertTrue(demonstration.contains("Santuario StAX XML encryption round trip: true"), demonstration)
+        assertTrue(demonstration.contains("JDK XML signature verified: true"), demonstration)
         val original = Files.readAllBytes(file)
 
         val cached = build()
         assertTrue(Regex("CBOM analysis cache: [1-9][0-9]* hits").containsMatchIn(cached), cached)
-        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquivalentRegeneratedCbom(original, Files.readAllBytes(file))
 
         // The scanner's actual JVM system properties are not the application's supplied inputs.
         val hostOverride = runMaven(maven, project, repository, settings,
             arguments + listOf("-Dcbom.cacheMode=BYPASS", "process-classes"),
             jvmOptions = listOf("-Dcbom.example.sha3.bits=224"))
         assertTrue(hostOverride.contains("CBOM analysis cache: 0 hits, 0 misses, 0 writes"), hostOverride)
-        assertContentEquals(original, Files.readAllBytes(file), "Ambient JVM properties must not influence the configured analysis")
+        assertEquivalentRegeneratedCbom(original, Files.readAllBytes(file), "Ambient JVM properties influenced the configured analysis")
 
         // Changed classpath resources and explicit analysis inputs must affect the new scan
         // even with the cache enabled. Neither value becomes an unconditional constant.
@@ -63,9 +68,9 @@ class MavenPluginIntegrationTest {
         assertTrue(Files.readString(resource).contains("rsa.key.bits=4096"))
         MavenExampleCbomAssertions(file, rsaBits = 4096, sha3Bits = 384).verify()
         val changed = Files.readAllBytes(file)
-        assertFalse(original.contentEquals(changed))
         build("-Dcbom.example.sha3.configuredBits=384", "-Dcbom.cacheMode=BYPASS")
-        assertContentEquals(changed, Files.readAllBytes(file))
+        val bypassed = Files.readAllBytes(file)
+        assertEquivalentRegeneratedCbom(changed, bypassed)
 
         MockUpload().use { server ->
             val result = runMaven(maven, project, repository, settings, arguments + "cbom:upload", server.environment)
@@ -73,7 +78,7 @@ class MavenPluginIntegrationTest {
             assertFalse(result.contains("CBOM generated at"))
             assertFalse(result.contains("test-only-token"))
             server.assertUploaded(file)
-            assertContentEquals(changed, Files.readAllBytes(file))
+            assertContentEquals(bypassed, Files.readAllBytes(file))
         }
     }
 
@@ -123,7 +128,7 @@ class MavenPluginIntegrationTest {
         val original = Files.readAllBytes(file)
         val cached = runMaven(executable, project, fixture.repository, settings, "generate", version, qualified = false)
         assertTrue(Regex("CBOM analysis cache: [1-9][0-9]* hits").containsMatchIn(cached), cached)
-        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquivalentRegeneratedCbom(original, Files.readAllBytes(file))
 
         // Explicit provided input is a distinct role with no guessed coordinates; marking it
         // as a crypto API JAR prevents its unreached SHA-1 method from seeding findings.
@@ -146,7 +151,7 @@ class MavenPluginIntegrationTest {
         assertFalse(providedBom.path("components").any { it.path("name").asText() == "SHA-1" })
         Files.writeString(pom, basePom)
         runMaven(executable, project, fixture.repository, settings, "generate", version)
-        assertContentEquals(original, Files.readAllBytes(file))
+        assertEquivalentRegeneratedCbom(original, Files.readAllBytes(file))
 
         // No resolved classpath or compiler required for upload, even if a runtime dependency
         // is missing. The upload goal has no lifecycle phase or dependency resolution request.
@@ -256,6 +261,23 @@ class MavenPluginIntegrationTest {
             Files.writeString(directory.resolve("${coordinate.name}-${coordinate.version}.pom"),
                 BuildAdapterFixture.pom(coordinate.group, coordinate.name, coordinate.version, edges[coordinate].orEmpty().distinct()))
         }
+    }
+
+    /** Execute the Maven-compiled example with the same isolated fixture runtime artifacts. */
+    private fun runExample(project: Path): String {
+        val java = Path.of(System.getProperty("java.home"), "bin", if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java")
+        val classpath = (listOf(project.resolve("target/classes")) + resolvedArtifacts("cbom.maven.exampleRuntime").map { it.jar })
+            .joinToString(File.pathSeparator)
+        val outputFile = Files.createTempFile(project, "example-", ".log")
+        val process = ProcessBuilder(java.toString(), "-cp", classpath, "net.codesup.cbom.examples.CryptoExample")
+            .directory(project.toFile()).redirectErrorStream(true).redirectOutput(outputFile.toFile()).start()
+        if (!process.waitFor(90, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            fail("Maven example did not finish in time")
+        }
+        val output = Files.readString(outputFile)
+        assertEquals(0, process.exitValue(), output)
+        return output
     }
 
     private fun stageExternalPlugin(repository: Path, property: String, name: String) {

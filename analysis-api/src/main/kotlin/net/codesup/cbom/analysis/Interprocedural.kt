@@ -121,7 +121,7 @@ fun Invocation.analysisContexts(): Set<AnalysisContext> = buildSet {
     fun addContext(context: AnalysisContext?) { if (context != null) add(context) }
     fun site(site: ContextualCallSite?) = addContext(site?.context)
     fun calls(calls: ReachingCalls) = calls.sites.forEach(::site)
-    fun state(state: ObjectStateEvidence?) = state?.candidates?.forEach { candidate ->
+    fun state(state: ObjectStateEvidence?) = state?.let { it.candidates + it.retainedInputs }?.forEach { candidate ->
         addContext(candidate.identity.context)
         calls(candidate.creation)
         candidate.configuration.values.forEach(::calls)
@@ -131,6 +131,7 @@ fun Invocation.analysisContexts(): Set<AnalysisContext> = buildSet {
     state(receiverState)
     arguments.forEach { argument ->
         state(argument.objectState)
+        argument.orderedObjects?.forEach(::state)
         for (origin in argument.origins) when (origin) {
             is ArgumentOrigin.Literal -> site(origin.site)
             is ArgumentOrigin.Field -> site(origin.site)

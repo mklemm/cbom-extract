@@ -27,9 +27,7 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
             "RSA", "RSA-PKCS1-1.5-SHA-256", "HMAC", "TLS 1.2", "TLS 1.3", "ML-KEM-768",
             "ML-DSA-65", "SLH-DSA-SHA2-128s", "AES-128-GCM", "AES-256-GCM", "HMAC-SHA-256")
         assertTrue(assets.map { it.path("name").asText() }.containsAll(expected))
-        // The example enables contextual analysis; allocation-driven helper dispatch
-        // now requires v5 while retaining the existing v3 configuration evidence.
-        assertEquals("5", bom.path("properties").single { it.path("name").asText() == CbomProperties.EVIDENCE_VERSION }
+        assertEquals("6", bom.path("properties").single { it.path("name").asText() == CbomProperties.EVIDENCE_VERSION }
             .path("value").asText())
         verifyBuildProvenance()
         verifyJca()
@@ -37,6 +35,7 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
         verifyContextualDigests()
         verifyExternalConfiguration()
         verifyPhase9()
+        verifyXmlSecurityExtensions()
         verifyPhase10()
     }
 
@@ -55,7 +54,8 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
         val expectedDirect = setOf("org.bouncycastle/bcprov-jdk18on@1.87",
             "com.google.crypto.tink/tink@1.24.0", "org.apache.santuario/xmlsec@4.0.4",
             "com.nimbusds/nimbus-jose-jwt@10.11", "io.jsonwebtoken/jjwt-api@0.13.0",
-            "io.jsonwebtoken/jjwt-impl@0.13.0", "io.jsonwebtoken/jjwt-jackson@0.13.0")
+            "io.jsonwebtoken/jjwt-impl@0.13.0", "io.jsonwebtoken/jjwt-jackson@0.13.0",
+            "org.glassfish.jaxb/jaxb-runtime@4.0.5")
             .map { "pkg:maven/$it" }.toSet()
         val byPurl = libraries.associateBy { it.path("purl").asText() }
         assertTrue(byPurl.keys.containsAll(expectedDirect), "Missing example dependencies: ${expectedDirect - byPurl.keys}")
@@ -353,6 +353,128 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
         function(phase9("JoseExamples", "nimbusEncryption", "com/nimbusds/jose/JWEObject", "decrypt", "nimbus-jose"), "CIPHER_PROCESS")
         function(phase9("JoseExamples", "jjwtSignature", "io/jsonwebtoken/JwtParser", "parseSignedClaims", "jjwt"), "VERIFY")
         function(phase9("JoseExamples", "jjwtEncryption", "io/jsonwebtoken/JwtParser", "parseEncryptedContent", "jjwt"), "CIPHER_PROCESS")
+    }
+
+    private fun verifyXmlSecurityExtensions() {
+        val stax = "StaxXmlSecurityExamples"
+        val root = "org/apache/xml/security/stax/ext/"
+        fun streaming(method: String, owner: String, invoked: String): JsonNode =
+            call(stax, method, root + owner, invoked).also {
+                assertEquals("santuario-stax", it.at("/rule/packId").asText())
+                assertEquals("CLIENT_REFERENCE", it.at("/occurrence/origin").asText())
+            }
+        fun config(method: String, name: String, algorithm: String): JsonNode =
+            streaming(method, "XMLSecurityProperties", name).also { known(it, algorithm) }
+        val sign = "signAndVerify"
+        val encrypt = "encryptionRoundTrip"
+        val signAlgorithm = config(sign, "setSignatureAlgorithm", "RSA-PKCS1-1.5-SHA-256")
+        val digest = config(sign, "setSignatureDigestAlgorithm", "SHA-256")
+        val c14n = streaming(sign, "XMLSecurityProperties", "setSignatureCanonicalizationAlgorithm")
+        assertEquals("http://www.w3.org/2001/10/xml-exc-c14n#", parameter(c14n, "canonicalizationMethod").at("/evidence/value/value").asText())
+        val part = streaming(sign, "SecurePart", "<init>")
+        known(part, "SHA-384")
+        val transforms = streaming(sign, "SecurePart", "setTransforms")
+        assertEquals(listOf("http://www.w3.org/2001/10/xml-exc-c14n#"), parameter(transforms, "xmlTransforms").at("/evidence/value/values").map { it.asText() })
+        val addPart = streaming(sign, "XMLSecurityProperties", "addSignaturePart")
+        val partState = addPart.at("/correlation/arguments").single { it.path("index").asInt() == 0 }.at("/objects/candidates").single()
+        assertEquals(part.path("id"), partState.at("/creation/calls/0/findingId"))
+        assertEquals(transforms.path("id"), partState.at("/definiteParameters/0/sourceFindingId"))
+        val content = config(encrypt, "setEncryptionSymAlgorithm", "AES-128-GCM")
+        val transport = config(encrypt, "setEncryptionKeyTransportAlgorithm", "RSA-OAEP")
+        val transportDigest = config(encrypt, "setEncryptionKeyTransportDigestAlgorithm", "SHA-256")
+        val mgf = streaming(encrypt, "XMLSecurityProperties", "setEncryptionKeyTransportMGFAlgorithm")
+        assertEquals("MGF1-SHA-256", parameter(mgf, "maskGenerationAlgorithm").at("/evidence/value/value").asText())
+        assertEquals("UNRESOLVED", mgf.at("/algorithm/status").asText())
+        for ((method, action, settings) in listOf(
+            Triple(sign, "SIGNATURE", listOf(signAlgorithm, digest, c14n)),
+            Triple(encrypt, "ENCRYPTION", listOf(content, transport, transportDigest, mgf)))) {
+            val actionFinding = streaming(method, "XMLSecurityProperties", "addAction")
+            assertEquals(action, argument(actionFinding).at("/evidence/value/field/name").asText())
+            assertEquals(action, parameter(actionFinding, "securityAction").at("/evidence/value/value").asText())
+            val outboundFactory = streaming(method, "XMLSec", "getOutboundXMLSec")
+            val state = outboundFactory.at("/correlation/arguments").single { it.path("index").asInt() == 0 }
+                .at("/objects/candidates").single()
+            assertFalse(state.path("invalidated").asBoolean())
+            val evidenceIds = state.path("definiteParameters").map { it.path("sourceFindingId").asText() }.toSet()
+            assertTrue(evidenceIds.containsAll(settings.map { it.path("id").asText() }))
+            val outbound = streaming(method, "OutboundXMLSec", "processOutMessage")
+            assertEquals(outboundFactory.path("id"), outbound.at("/correlation/receiver/candidates/0/creation/calls/0/findingId"))
+            if (method == sign) {
+                known(outbound, "RSA-PKCS1-1.5-SHA-256")
+                assertEquals("CONFIGURATION", outbound.at("/algorithmSource/kind").asText())
+                val reference = outbound.path("referenceDigests").single()
+                assertEquals("KNOWN", reference.at("/algorithm/status").asText())
+                assertEquals(part.path("id"), reference.at("/sources/0/sourceFindingId"))
+                assertEquals(listOf(addPart.path("id"), outboundFactory.path("id")), reference.at("/sources/0/viaFindingIds").toList())
+            } else {
+                assertEquals("UNRESOLVED", outbound.at("/algorithm/status").asText())
+                assertTrue(outbound.path("referenceDigests").isMissingNode)
+            }
+            assertTrue(outbound.path("functions").isEmpty)
+            val inbound = streaming(method, "InboundXMLSec", "processInMessage")
+            assertEquals("UNRESOLVED", inbound.at("/algorithm/status").asText())
+            assertTrue(inbound.path("functions").isEmpty)
+            assertEquals("inbound", parameter(inbound, "securityDirection").at("/evidence/value/value").asText())
+        }
+        val jdk = "JdkXmlSignatureExamples"
+        val dsig = "javax/xml/crypto/dsig/"
+        fun standard(owner: String, invoked: String) = call(jdk, sign, dsig + owner, invoked).also {
+            assertEquals("jdk-xml-dsig", it.at("/rule/packId").asText())
+            assertEquals("CLIENT_REFERENCE", it.at("/occurrence/origin").asText())
+        }
+        val jdkSignature = standard("XMLSignatureFactory", "newSignatureMethod")
+        known(jdkSignature, "RSA-PKCS1-1.5-SHA-256")
+        assertEquals(signAlgorithm.at("/algorithm/algorithmRefs"), jdkSignature.at("/algorithm/algorithmRefs"))
+        assertEquals(call("SantuarioExamples", sign, "org/apache/xml/security/signature/XMLSignature", "<init>").at("/algorithm/algorithmRefs"),
+            jdkSignature.at("/algorithm/algorithmRefs"))
+        val digestFactories = calls(jdk, sign, dsig + "XMLSignatureFactory", "newDigestMethod")
+        val jdkDigest = digestFactories.single { it.at("/algorithm/algorithmRefs") == digest.at("/algorithm/algorithmRefs") }
+        val payloadDigest = digestFactories.single { it != jdkDigest }
+        known(jdkDigest, "SHA-256")
+        known(payloadDigest, "SHA-384")
+        assertEquals("DOM", parameter(standard("XMLSignatureFactory", "getInstance"), "xmlMechanism").at("/evidence/value/value").asText())
+        assertEquals("http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+            parameter(standard("XMLSignatureFactory", "newTransform"), "xmlTransform").at("/evidence/value/value").asText())
+        val jdkC14n = standard("XMLSignatureFactory", "newCanonicalizationMethod")
+        assertEquals("UNRESOLVED", jdkC14n.at("/algorithm/status").asText())
+        assertEquals("http://www.w3.org/TR/2001/REC-xml-c14n-20010315", parameter(jdkC14n, "canonicalizationMethod").at("/evidence/value/value").asText())
+        val references = calls(jdk, sign, dsig + "XMLSignatureFactory", "newReference")
+            .sortedBy { invocation(it).path("instructionIndex").asInt() }
+        assertEquals(2, references.size)
+        assertTrue(references.all { it.at("/algorithm/status").asText() == "UNRESOLVED" })
+        for (factory in listOf("newSignedInfo", "newXMLSignature", "unmarshalXMLSignature"))
+            assertEquals("UNRESOLVED", standard("XMLSignatureFactory", factory).at("/algorithm/status").asText())
+        val info = standard("XMLSignatureFactory", "newSignedInfo")
+        val xmlSignature = standard("XMLSignatureFactory", "newXMLSignature")
+        val signOperation = standard("XMLSignature", "sign")
+        function(signOperation, "SIGN")
+        val validations = calls(jdk, sign, dsig + "XMLSignature", "validate")
+        assertEquals(2, validations.size)
+        val local = validations.single { it.at("/algorithm/status").asText() == "KNOWN" }
+        val parsed = validations.single { it != local }
+        for (validation in validations) function(validation, "VERIFY")
+        assertEquals("UNRESOLVED", parsed.at("/algorithm/status").asText())
+        assertTrue(parsed.path("referenceDigests").isNull || parsed.path("referenceDigests").isMissingNode)
+        for (operation in listOf(signOperation, local)) {
+            known(operation, "RSA-PKCS1-1.5-SHA-256")
+            val algorithmSource = operation.path("algorithmSource")
+            assertEquals("CONFIGURATION", algorithmSource.path("kind").asText())
+            val signaturePath = algorithmSource.path("sources").single()
+            assertEquals(jdkSignature.path("id"), signaturePath.path("sourceFindingId"))
+            assertEquals(listOf(info.path("id"), xmlSignature.path("id")), signaturePath.path("viaFindingIds").toList())
+            val digests = operation.path("referenceDigests")
+            assertEquals(listOf(0, 1), digests.map { it.path("index").asInt() })
+            for ((index, configuration) in listOf(jdkDigest, payloadDigest).withIndex()) {
+                val referenceDigest = digests[index]
+                assertEquals(configuration.path("algorithm"), referenceDigest.path("algorithm"))
+                assertFalse(referenceDigest.path("precomputed").asBoolean(true))
+                val path = referenceDigest.path("sources").single()
+                assertEquals(configuration.path("id"), path.path("sourceFindingId"))
+                assertEquals(listOf(references[index].path("id"), info.path("id"), xmlSignature.path("id")),
+                    path.path("viaFindingIds").toList())
+            }
+        }
+        assertFalse(json.contains("#example-payload"))
     }
 
     private fun verifyPhase10() {

@@ -1,4 +1,4 @@
 plugins { id("buildsrc.convention.kotlin-library") }
 
-description = "Apache Santuario XML Security knowledge base"
+description = "Apache Santuario DOM/StAX and Java XML Digital Signature knowledge base"
 dependencies { api(project(":crypto-rules-api")) }

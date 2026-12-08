@@ -49,6 +49,7 @@ class MnemosyneClientTest {
             assertNull(request.query)
             assertEquals("application/json", request.header("Content-Type"))
             assertNull(request.header("Authorization"))
+            assertNull(request.header("Upgrade"), "Plain HTTP uploads must avoid cleartext HTTP/2 upgrades")
             assertContentEquals(bytes, request.body)
             assertContentEquals(bytes, Files.readAllBytes(file))
         }

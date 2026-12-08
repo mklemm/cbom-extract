@@ -1,6 +1,8 @@
 package net.codesup.cbom.integration.fixture
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.sun.net.httpserver.HttpServer
 import org.cyclonedx.Version
 import org.cyclonedx.parsers.JsonParser
@@ -95,6 +97,7 @@ class BuildAdapterFixture(val root: Path) {
         val json = Files.readString(file)
         assertTrue(JsonParser().validate(json, Version.VERSION_17).isEmpty())
         val document = ObjectMapper().readTree(json)
+        assertGeneratedSerialNumber(document)
         val application = document.path("metadata").path("component")
         assertEquals("pkg:maven/example/fixture-app@1", application.path("purl").asText())
         val applicationRef = application.path("bom-ref").asText()
@@ -157,6 +160,24 @@ class BuildAdapterFixture(val root: Path) {
             assertEquals(0, compiler.run(null, null, null, *args.toTypedArray()))
         }
     }
+}
+
+private val generatedSerialPattern = Regex("urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+fun assertGeneratedSerialNumber(document: JsonNode): String {
+    val serial = document.path("serialNumber").asText()
+    assertTrue(generatedSerialPattern.matches(serial), "Expected a UUIDv4 BOM serial number")
+    return serial
+}
+
+fun assertEquivalentRegeneratedCbom(previous: ByteArray, next: ByteArray, message: String = "Unexpected changes in CBOM content") {
+    val mapper = ObjectMapper()
+    val old = mapper.readTree(previous) as ObjectNode
+    val regenerated = mapper.readTree(next) as ObjectNode
+    assertNotEquals(assertGeneratedSerialNumber(old), assertGeneratedSerialNumber(regenerated))
+    old.remove("serialNumber")
+    regenerated.remove("serialNumber")
+    assertTrue(old == regenerated, message)
 }
 
 /** No use of developer/user credentials or external services in adapter tests. */

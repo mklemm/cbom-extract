@@ -193,6 +193,8 @@ data class InvocationArgument(
     /** Documented aliases of approved resolved values, separate from actual source names. */
     val semanticLabels: Map<MetadataValue, String> = emptyMap(),
     val objectState: ObjectStateEvidence? = null,
+    /** Bounded positional object evidence for an explicitly modeled immutable list argument. */
+    val orderedObjects: List<ObjectStateEvidence>? = null,
 )
 
 @Serializable
@@ -209,7 +211,7 @@ data class Invocation(
     /** Whether the instruction is reachable from its own method entry; null if analysis failed. */
     val methodEntryReachable: Boolean? = null,
     val receiverState: ObjectStateEvidence? = null,
-    /** Fresh factory result or allocated receiver initialized by this call, if modeled. */
+    /** Modeled result provenance or allocated receiver initialized by this call. */
     val producedObject: ObjectIdentity? = null,
     val context: AnalysisContext? = null,
 )

@@ -4,6 +4,8 @@ import net.codesup.cbom.analysis.ArgumentOrigin
 import net.codesup.cbom.analysis.FieldSignature
 import net.codesup.cbom.analysis.MetadataValue
 import net.codesup.cbom.analysis.ObjectIdentity
+import org.objectweb.asm.Opcodes.INVOKESTATIC
+import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.analysis.BasicValue
 import org.objectweb.asm.tree.analysis.Value
 
@@ -73,17 +75,32 @@ internal data class PropagatedValue(
     /** Known scalar candidates from a non-exhaustive helper dispatch, never a proof for
      * branch pruning or resource lookup. Empty means widened/unsupported (absorbing). */
     val dispatchCandidates: Set<Constant>? = null,
+    /** Positions survive only while every path has an immutable list of the same size. */
+    val orderedElements: List<ObjectReferences>? = null,
+    /** Retain potential element aliases for escape handling even after positions are lost. */
+    val containedReferences: ObjectReferences = ObjectReferences(),
 ) : Value {
     override fun getSize() = shape.size
+    fun reachableReferences() = references.merge(containedReferences, MAX_CAPTURED_REFERENCES)
+}
+
+internal const val MAX_CAPTURED_REFERENCES = 32
+
+/** Match the fixed-arity JDK overloads. The array/varargs overload requires separate array analysis. */
+internal fun MethodInsnNode.isFixedListFactory(): Boolean =
+    opcode == INVOKESTATIC && owner == "java/util/List" && name == "of" && desc in fixedListDescriptors
+
+private val fixedListDescriptors = (0..10).mapTo(HashSet()) { count ->
+    "(" + "Ljava/lang/Object;".repeat(count) + ")Ljava/util/List;"
 }
 
 internal data class ObjectReferences(val identities: Set<ObjectIdentity> = emptySet(),
                                      val unknown: Boolean = false, val overflow: Boolean = false,
                                      /** A NEW instruction proves the allocated class, not merely a declared type. */
                                      val allocatedTypes: Map<ObjectIdentity, String> = emptyMap()) {
-    fun merge(other: ObjectReferences): ObjectReferences {
+    fun merge(other: ObjectReferences, limit: Int = 8): ObjectReferences {
         val union = identities + other.identities
-        return if (overflow || other.overflow || union.size > 8) ObjectReferences(unknown = true, overflow = true)
+        return if (overflow || other.overflow || union.size > limit) ObjectReferences(unknown = true, overflow = true)
         else ObjectReferences(union, unknown || other.unknown,
             allocatedTypes = allocatedTypes + other.allocatedTypes)
     }

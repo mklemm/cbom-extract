@@ -32,6 +32,9 @@ class MnemosyneClient internal constructor(
     private val http = HttpClient.newBuilder()
         .connectTimeout(config.connectTimeout)
         .followRedirects(HttpClient.Redirect.NEVER)
+        // Cleartext HTTP/2 upgrade requests can be rejected by reverse proxies.
+        .version(if (config.baseUrl.scheme.equals("http", ignoreCase = true)) HttpClient.Version.HTTP_1_1
+            else HttpClient.Version.HTTP_2)
         .build()
     private val payloadReader = CbomPayloadReader(config)
 
