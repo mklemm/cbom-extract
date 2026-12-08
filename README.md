@@ -43,6 +43,8 @@ Both plugins run in the build tool's JVM (Java 25 or newer is required for the s
 
 This publishes the plugins, Gradle plugin marker and shared libraries to `build/repository` in this checkout, without writing to the user's Maven local repository or to any remote repository. Coordinates use group `net.codesup.cbom` and version `0.1.0-SNAPSHOT` by default (override with `-PcbomVersion=...`). Alternatively, explicitly run `./gradlew publishToMavenLocal` if you want to use your Maven local repository.
 
+See the [release instructions](RELEASING.md) to publish the Maven plugin and shared libraries to Maven Central and the Gradle plugin to the Gradle Plugin Portal.
+
 ### Gradle
 
 In the consuming project's `settings.gradle.kts` (use the actual absolute path to the checkout's repository):
