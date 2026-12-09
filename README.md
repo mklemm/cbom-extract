@@ -131,6 +131,8 @@ CBOMKIT_BASE_URL=https://cbomkit.example.org mvn cbom:upload
 
 The fully qualified goal names are `net.codesup.cbom:cbom-extract-maven-plugin:0.1.0-SNAPSHOT:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
 
+Both Maven examples provide `cbomkit-vps` and `cbomkit-cressida` profiles for direct use with `cbom:upload`. The upload goal accepts `cbom.upload.baseUrl`, `cbom.upload.authMode`, and `cbom.upload.allowInsecureHttp` as Maven properties. When set, they take precedence over the corresponding environment settings. The goal reads credentials from the environment.
+
 ### Configuration and provenance
 
 The adapters record component GAV, artifact SHA-256, classpath role and PURL when valid. PURLs use actual build coordinates (including Maven artifact classifiers where available); they are never guessed from filenames. Gradle captures the selected runtime component dependency edges and Maven preserves available selected dependency trails and direct declarations. Dependencies without unambiguous scanned binary endpoints remain partial. Gradle project dependencies are supported; a plain file dependency or explicitly supplied server JAR can have an unknown component identity.

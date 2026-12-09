@@ -143,4 +143,24 @@
             </plugin>
         </plugins>
     </build>
+
+    <!-- These profiles configure an explicit cbom:upload invocation. -->
+    <profiles>
+        <profile>
+            <id>cbomkit-vps</id>
+            <properties>
+                <cbom.upload.baseUrl>https://cbomkit.codesup.net</cbom.upload.baseUrl>
+                <cbom.upload.authMode>basic</cbom.upload.authMode>
+                <cbom.upload.allowInsecureHttp>false</cbom.upload.allowInsecureHttp>
+            </properties>
+        </profile>
+        <profile>
+            <id>cbomkit-cressida</id>
+            <properties>
+                <cbom.upload.baseUrl>http://cbomkit.fornax.arpa</cbom.upload.baseUrl>
+                <cbom.upload.authMode>none</cbom.upload.authMode>
+                <cbom.upload.allowInsecureHttp>true</cbom.upload.allowInsecureHttp>
+            </properties>
+        </profile>
+    </profiles>
 </project>

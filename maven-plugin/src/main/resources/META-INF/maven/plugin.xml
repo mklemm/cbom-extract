@@ -212,7 +212,7 @@
     </mojo>
     <mojo>
       <goal>upload</goal>
-      <description>Upload a previously generated CBOM to Mnemosyne using environment configuration.</description>
+      <description>Upload a previously generated CBOM to Mnemosyne with Maven or environment settings and environment credentials.</description>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
       <requiresReports>false</requiresReports>
@@ -240,6 +240,27 @@
           <description>CBOM output or existing input file.</description>
         </parameter>
         <parameter>
+          <name>uploadBaseUrl</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Mnemosyne server root URL. Defaults to CBOMKIT_BASE_URL.</description>
+        </parameter>
+        <parameter>
+          <name>uploadAuthMode</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Authentication mode: none, bearer, basic or header. Credentials are read from the environment.</description>
+        </parameter>
+        <parameter>
+          <name>uploadAllowInsecureHttp</name>
+          <type>java.lang.Boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Allow plain HTTP to a non-loopback server.</description>
+        </parameter>
+        <parameter>
           <name>skip</name>
           <type>boolean</type>
           <required>false</required>
@@ -250,6 +271,9 @@
       <configuration>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
         <outputFile implementation="java.io.File" default-value="${project.build.directory}/reports/cbom.json">${cbom.outputFile}</outputFile>
+        <uploadBaseUrl implementation="java.lang.String">${cbom.upload.baseUrl}</uploadBaseUrl>
+        <uploadAuthMode implementation="java.lang.String">${cbom.upload.authMode}</uploadAuthMode>
+        <uploadAllowInsecureHttp implementation="java.lang.Boolean">${cbom.upload.allowInsecureHttp}</uploadAllowInsecureHttp>
         <skip implementation="boolean" default-value="false">${cbom.skip}</skip>
       </configuration>
     </mojo>

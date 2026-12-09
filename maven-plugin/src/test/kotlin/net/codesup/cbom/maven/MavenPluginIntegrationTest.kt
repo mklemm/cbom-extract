@@ -80,6 +80,24 @@ class MavenPluginIntegrationTest {
             server.assertUploaded(file)
             assertContentEquals(bypassed, Files.readAllBytes(file))
         }
+        MockUpload().use { server ->
+            val fixtureUser = "fixture-user"
+            val fixturePassword = "fixture-password"
+            val environment = server.environment + mapOf(
+                "CBOMKIT_BASE_URL" to "invalid-server-url",
+                "CBOMKIT_BASIC_USERNAME" to fixtureUser,
+                "CBOMKIT_BASIC_PASSWORD" to fixturePassword,
+            )
+            val result = runMaven(maven, project, repository, settings, arguments + listOf(
+                "-Pcbomkit-vps", "-Dcbom.upload.baseUrl=${server.environment.getValue("CBOMKIT_BASE_URL")}", "cbom:upload",
+            ), environment)
+            assertTrue(result.contains("CBOM upload succeeded"), result)
+            assertFalse(result.contains("CBOM generated at"))
+            assertFalse(result.contains(fixturePassword))
+            val authorization = java.util.Base64.getEncoder().encodeToString("$fixtureUser:$fixturePassword".toByteArray())
+            server.assertUploaded(file, "Basic $authorization")
+            assertContentEquals(bypassed, Files.readAllBytes(file))
+        }
     }
 
     @Test
@@ -192,6 +210,8 @@ class MavenPluginIntegrationTest {
             assertTrue(generate.contains("<name>$parameter</name>"))
         assertFalse(upload.contains("<requiresDependencyResolution>"))
         assertFalse(upload.contains("<phase>"))
+        for (parameter in listOf("uploadBaseUrl", "uploadAuthMode", "uploadAllowInsecureHttp"))
+            assertTrue(upload.contains("<name>$parameter</name>"))
     }
 
     private fun copyExample(destination: Path): Path {

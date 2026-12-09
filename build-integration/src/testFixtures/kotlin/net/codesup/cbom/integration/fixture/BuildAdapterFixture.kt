@@ -197,10 +197,10 @@ class MockUpload : AutoCloseable {
             "CBOMKIT_AUTH_MODE" to "bearer", "CBOMKIT_BEARER_TOKEN" to "test-only-token",
             "CBOMKIT_MAX_ATTEMPTS" to "1")
 
-    fun assertUploaded(file: Path) {
+    fun assertUploaded(file: Path, authorization: String? = "Bearer test-only-token") {
         val received = assertNotNull(request.get())
         assertEquals("POST", received.method)
-        assertEquals("Bearer test-only-token", received.authorization)
+        assertEquals(authorization, received.authorization)
         assertContentEquals(Files.readAllBytes(file), received.bytes)
     }
 

@@ -91,19 +91,19 @@ The Santuario DOM example attaches a mutable signature element to a DOM tree bef
 
 ## Optional upload
 
-After generation and review, upload the existing CBOM to [CBOMkit on Cressida](http://cbomkit.fornax.arpa/):
+After generation and review, export `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD` for the [VPS](https://cbomkit.codesup.net/), then run from the project checkout root:
 
 ```shell
-examples/maven-jca-bouncycastle/upload-to-cressida.sh
+mvn -f examples/maven-jca-bouncycastle/pom.xml -Pcbomkit-vps cbom:upload
 ```
 
-The script selects the Fornax LAN HTTP endpoint and uses no authentication. It uploads `target/reports/cbom.json` under its versioned Maven PURL by default. An upload with the same identifier replaces the previous record.
-
-For [CBOMKit on the VPS](https://cbomkit.codesup.net/), export `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD`, then run from the project checkout root:
+Select the [Cressida](http://cbomkit.fornax.arpa/) profile for unauthenticated uploads on the Fornax LAN:
 
 ```shell
-CBOMKIT_TARGET=vps examples/upload-cbom.sh examples/maven-jca-bouncycastle
+mvn -f examples/maven-jca-bouncycastle/pom.xml -Pcbomkit-cressida cbom:upload
 ```
+
+The goal uploads `target/reports/cbom.json` under its versioned Maven PURL by default. An upload with the same identifier replaces the previous record.
 
 For another deployment, invoke the upload goal with that deployment's runtime configuration:
 

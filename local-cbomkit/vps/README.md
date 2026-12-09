@@ -42,7 +42,7 @@ curl -sSI http://cbomkit.codesup.net/
 curl -fsS --netrc-file ~/cbomkit-deploy/netrc https://cbomkit.codesup.net/api
 ```
 
-The first command returns a redirect to HTTPS. The authenticated API returns `{"status":"ok"}`. For the Maven examples and [live integration tests](../../README.md#cbomkit-live-verification), set `CBOMKIT_TARGET=vps` and supply `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD` through the process environment. For other build-plugin uploads, use `CBOMKIT_BASE_URL=https://cbomkit.codesup.net` and `CBOMKIT_AUTH_MODE=basic` with the same credential variables.
+The first command returns a redirect to HTTPS. The authenticated API returns `{"status":"ok"}`. For the Maven examples, run `mvn -Pcbomkit-vps cbom:upload` from the example directory. For the [live integration tests](../../README.md#cbomkit-live-verification), set `CBOMKIT_TARGET=vps`. Both read `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD` from the process environment. Other build-plugin uploads can use `CBOMKIT_BASE_URL=https://cbomkit.codesup.net` and `CBOMKIT_AUTH_MODE=basic` with the same credential variables.
 
 ## Database copy from Cressida
 
