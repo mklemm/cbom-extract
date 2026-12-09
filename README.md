@@ -436,21 +436,27 @@ Santuario DOM uses `referenceDigests` for ordered `XMLSignature.addDocument()` c
 
 Each generation assigns a fresh UUID serial number, as recommended by CycloneDX 1.7 and required by the CBOMkit 2.3.0 viewer. Evidence, component references and ordering are deterministic for equivalent inputs. API callers can provide an explicit `CbomExportInput.serialNumber` for controlled reproducibility tests. Timestamps remain optional. Local artifact paths are intentionally preserved as provenance, so review their suitability before distributing a CBOM. The exporter only serializes the approved evidence model, not actual keys, passwords, IVs, tokens, payloads, general array contents or undisclosed constants. A rule pack must continue to apply the non-secret metadata allowlist when creating evidence.
 
-The live repository tests verify complete JSON storage round trips against CBOMkit 2.4.0 on Cressida. Schema conformance alone does not establish interoperability with other deployments or guarantee frontend rendering of custom evidence; the local CBOM remains the authoritative evidence record.
+The live repository tests verify complete JSON storage round trips against CBOMkit 2.4.0 on Cressida or the VPS. Schema conformance alone does not establish interoperability with other deployments or guarantee frontend rendering of custom evidence; the local CBOM remains the authoritative evidence record.
 
 ## Upload an existing CBOM to Mnemosyne
 
 The `cbomkit-client` module implements the upload transport independently from analysis and generation. Its reference contract is the [CBOMkit 2.3.0 OpenAPI specification](https://github.com/cbomkit/cbomkit/blob/2.3.0/openapi.yaml), corroborated by the [release's HTTP integration test](https://github.com/cbomkit/cbomkit/blob/2.3.0/src/test/java/com/ibm/presentation/api/v1/database/CBOMResourceTest.java): send the original JSON document as the body of `POST /api/v1/cbom/{projectIdentifier}`, with `Content-Type: application/json`. HTTP 200 is the documented acknowledgement. The identifier is encoded as one UTF-8 path segment (including any embedded slashes and reserved characters). The upstream [store handler](https://github.com/cbomkit/cbomkit/blob/2.3.0/src/main/java/com/ibm/usecases/database/commands/StoreCBOMCommandHandler.java) replaces an existing record under that identifier; prefer a versioned PURL over an unversioned project name.
 
-### CBOMkit on Cressida and live verification
+### CBOMkit live verification
 
-Run the integration suite from the Fornax network against the [Cressida deployment](local-cbomkit/kubernetes/README.md):
+The opt-in suite defaults to the [Cressida deployment](local-cbomkit/kubernetes/README.md). Run it from the Fornax network with:
 
 ```shell
 ./gradlew :cbomkit-client:liveIntegrationTest
 ```
 
-The opt-in suite uses the scanner and exporter to check CycloneDX 1.7 and 1.6 uploads and verify complete storage round trips. It targets Cressida directly and leaves two synthetic records under unique versioned identifiers for inspection in the [frontend](http://cbomkit.fornax.arpa/). Ordinary builds use loopback mock servers for upload verification. The [local Compose deployment](local-cbomkit/README.md) remains available for development.
+To run against the [VPS deployment](local-cbomkit/vps/README.md), export `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD` in the environment, then run:
+
+```shell
+CBOMKIT_TARGET=vps ./gradlew :cbomkit-client:liveIntegrationTest
+```
+
+The suite checks CycloneDX 1.7 and 1.6 uploads and complete storage round trips. Each run leaves two synthetic records under unique versioned identifiers on the selected server. Ordinary builds use loopback mock servers for upload verification. The [local Compose deployment](local-cbomkit/README.md) remains available for development.
 
 ### Explicit standalone build step
 

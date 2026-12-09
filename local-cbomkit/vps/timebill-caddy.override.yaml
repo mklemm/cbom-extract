@@ -1,0 +1,17 @@
+# Install as compose.override.yaml in ~/timebill-deploy on the VPS.
+services:
+  caddy:
+    command: [caddy, run, --config, /etc/caddy/cbomkit/Caddyfile.shared, --adapter, caddyfile]
+    networks: [default, cbomkit_proxy]
+    volumes:
+      - type: bind
+        source: ../cbomkit-deploy/caddy
+        target: /etc/caddy/cbomkit
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  cbomkit_proxy:
+    name: cbomkit_proxy
+    external: true

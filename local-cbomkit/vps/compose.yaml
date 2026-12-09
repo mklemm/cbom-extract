@@ -1,0 +1,129 @@
+name: cbomkit
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: cbomkit
+      POSTGRES_PASSWORD: ${CBOMKIT_DB_PASSWORD:?Set CBOMKIT_DB_PASSWORD in the VPS .env}
+    healthcheck:
+      test: [CMD, pg_isready, -h, '127.0.0.1', -U, cbomkit, -d, postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [data]
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logging
+
+  prepare-backend-data:
+    image: docker.io/library/busybox:1.37.0
+    command: [sh, -ec, 'chown 185:0 /data && chmod 0750 /data']
+    volumes:
+      - backend-data:/data
+    network_mode: none
+    logging: *logging
+
+  backend:
+    image: ghcr.io/cbomkit/cbomkit:2.4.0
+    depends_on:
+      db:
+        condition: service_healthy
+      opa:
+        condition: service_healthy
+      prepare-backend-data:
+        condition: service_completed_successfully
+    environment:
+      CBOMKIT_DB_TYPE: postgresql
+      CBOMKIT_DB_JDBC_URL: jdbc:postgresql://db:5432/postgres
+      CBOMKIT_DB_USERNAME: cbomkit
+      CBOMKIT_DB_PASSWORD: ${CBOMKIT_DB_PASSWORD:?Set CBOMKIT_DB_PASSWORD in the VPS .env}
+      CBOMKIT_PORT: 8081
+      CBOMKIT_CLONEDIR: /home/user/.cbomkit/repositories
+      CBOMKIT_OPA_API_BASE: http://opa:8181
+      CBOMKIT_FRONTEND_URL_CORS: https://cbomkit.codesup.net
+      QUARKUS_HTTP_LIMITS_MAX_BODY_SIZE: 32M
+      JAVA_OPTS: -Xmx2g -Djava.util.logging.manager=org.jboss.logmanager.LogManager
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://127.0.0.1:8081/api']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks:
+      data: {}
+      proxy:
+        aliases: [cbomkit-backend]
+    volumes:
+      - backend-data:/home/user/.cbomkit
+    mem_limit: 3g
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    image: ghcr.io/cbomkit/cbomkit-frontend:2.4.0
+    environment:
+      VUE_APP_HTTP_API_BASE: https://cbomkit.codesup.net
+      VUE_APP_WS_API_BASE: wss://cbomkit.codesup.net
+      VUE_APP_TITLE: CBOMkit
+      VUE_APP_VIEWER_ONLY: 'false'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8000/']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      proxy:
+        aliases: [cbomkit-frontend]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logging
+
+  opa:
+    image: docker.io/openpolicyagent/opa:1.15.1
+    command: [run, --server, --addr=0.0.0.0:8181, /policies/quantum_safe.rego]
+    healthcheck:
+      test:
+        - CMD
+        - /opa
+        - eval
+        - --fail
+        - --format=discard
+        - >-
+          r := http.send({"method": "POST", "url": "http://127.0.0.1:8181/v1/data/policies/quantum_safe",
+          "headers": {"Content-Type": "application/json"}, "body": {"input": {"components": []}},
+          "timeout": "2s"}); r.status_code == 200; is_array(r.body.result.findings)
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    volumes:
+      - type: bind
+        source: ./quantum_safe.rego
+        target: /policies/quantum_safe.rego
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [data]
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  database:
+  backend-data:
+
+networks:
+  data:
+    internal: true
+  proxy:
+    name: cbomkit_proxy
+    external: true

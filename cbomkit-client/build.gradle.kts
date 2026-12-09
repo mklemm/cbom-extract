@@ -12,20 +12,20 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// Live tests upload synthetic fixtures to Cressida. Keep them out of check/test.
+// Live tests upload synthetic fixtures to a selected deployment. Keep them out of check/test.
 tasks.test {
     useJUnitPlatform { excludeTags("cbomkit-live") }
 }
 
 tasks.register<Test>("liveIntegrationTest") {
     group = "verification"
-    description = "Upload fixture CBOMs to CBOMkit on Cressida and verify retrieval"
+    description = "Upload fixture CBOMs to the selected CBOMkit deployment and verify retrieval"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("cbomkit-live") }
     systemProperty("cbomkit.fixture.bouncycastle.version", libs.versions.bouncycastle.get())
     shouldRunAfter(tasks.test)
-    doNotTrackState("This test writes to the CBOMkit repository on Cressida")
+    doNotTrackState("This test writes to the selected CBOMkit repository")
 }
 
 // Explicit opt-in; no dependency on scanning or generation. Configuration/secrets are

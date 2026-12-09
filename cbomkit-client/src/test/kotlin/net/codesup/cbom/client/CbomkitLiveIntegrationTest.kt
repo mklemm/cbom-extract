@@ -31,19 +31,26 @@ import javax.tools.ToolProvider
 import kotlin.test.*
 
 /**
- * Explicitly invoked against the dedicated CBOMkit deployment on Cressida.
+ * Explicitly invoked against CBOMkit on Cressida or the VPS.
  * Uploaded synthetic fixture records have unique versioned PURLs and are retained for UI inspection.
  */
 @Tag("cbomkit-live")
 class CbomkitLiveIntegrationTest {
-    private val origin = URI.create("http://cbomkit.fornax.arpa")
+    private val config = when (System.getenv("CBOMKIT_TARGET") ?: "cressida") {
+        "cressida" -> MnemosyneConfig(URI.create("http://cbomkit.fornax.arpa"), allowInsecureHttp = true)
+        "vps" -> MnemosyneConfig(URI.create("https://cbomkit.codesup.net"),
+            authentication = UploadAuthentication.Basic(requiredCredential("CBOMKIT_BASIC_USERNAME"),
+                requiredCredential("CBOMKIT_BASIC_PASSWORD")))
+        else -> error("CBOMKIT_TARGET must be cressida or vps")
+    }
+    private val origin = config.baseUrl
     private val mapper = ObjectMapper()
 
     @Test
     fun `repository and full frontend are reachable with matching CORS configuration`() {
         httpClient().use { http ->
             val health = get(http, origin.resolve("/api"), origin.toString())
-            assertEquals(200, health.statusCode(), "CBOMkit API on Cressida is unavailable")
+            assertEquals(200, health.statusCode(), "CBOMkit API at $origin is unavailable")
             assertEquals("ok", mapper.readTree(health.body()).path("status").asText())
             assertEquals(origin.toString(), health.headers().firstValue("Access-Control-Allow-Origin").orElse(null))
             val page = get(http, origin.resolve("/"))
@@ -114,8 +121,8 @@ class CbomkitLiveIntegrationTest {
     }
 
     private fun uploadAndReadBack(file: Path, identifier: String, submitted: JsonNode) {
-        // Use the production uploader, with default (PURL-derived) identifier and no credentials.
-        val receipt = MnemosyneClient(MnemosyneConfig(origin, allowInsecureHttp = true)).use { it.upload(file) }
+        // Use the production uploader with the selected deployment and PURL-derived identifier.
+        val receipt = MnemosyneClient(config).use { it.upload(file) }
         assertEquals(200, receipt.statusCode)
         assertEquals(identifier, receipt.projectIdentifier)
         assertEquals(1, receipt.attempts)
@@ -175,6 +182,11 @@ class CbomkitLiveIntegrationTest {
     private fun get(http: HttpClient, uri: URI, origin: String? = null): HttpResponse<String> {
         val request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).GET()
         if (origin != null) request.header("Origin", origin)
+        for ((key, value) in config.authentication.headers()) request.header(key, value)
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun requiredCredential(name: String): String = requireNotNull(System.getenv(name)?.takeIf { it.isNotBlank() }) {
+        "Set $name to run the live integration tests against the VPS"
     }
 }

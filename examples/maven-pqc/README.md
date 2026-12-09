@@ -19,4 +19,10 @@ The `process-classes` phase generates `target/reports/cbom.json` in the example 
 examples/maven-pqc/upload-to-cressida.sh
 ```
 
-This explicit upload step publishes the generated file under `pkg:maven/net.codesup.cbom.examples/maven-pqc-ml-kem@1.0.0-SNAPSHOT`. Open the [Cressida inventory](http://cbomkit.fornax.arpa/) and select the `maven-pqc-ml-kem` report. Its compliance view should show **ML-KEM-768** and the overall report as **Quantum Safe** under the deployed policy. That result describes the cryptographic asset recorded in this example. The example demonstrates key encapsulation in isolation.
+For [CBOMKit on the VPS](https://cbomkit.codesup.net/), export `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD`, then run from the project checkout root:
+
+```sh
+CBOMKIT_TARGET=vps examples/upload-cbom.sh examples/maven-pqc
+```
+
+The upload publishes the generated file under `pkg:maven/net.codesup.cbom.examples/maven-pqc-ml-kem@1.0.0-SNAPSHOT` by default. Select the `maven-pqc-ml-kem` report in the chosen server's inventory. Its compliance view should show **ML-KEM-768** and the overall report as **Quantum Safe** under the deployed policy. That result describes the cryptographic asset recorded in this example. The example demonstrates key encapsulation in isolation.

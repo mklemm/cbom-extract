@@ -39,7 +39,7 @@ docker compose -f local-cbomkit/compose.yaml run --rm --no-deps opa test /polici
 
 ## Live integration tests
 
-The project's [opt-in live suite](../README.md#cbomkit-on-cressida-and-live-verification) targets the Cressida deployment. To check a running Compose instance, use its local health endpoint and the explicit upload command below.
+The project's [opt-in live suite](../README.md#cbomkit-live-verification) targets Cressida by default or the HTTPS VPS when selected. To check a running Compose instance, use its local health endpoint and the explicit upload command below.
 
 ## Upload your generated example CBOM
 

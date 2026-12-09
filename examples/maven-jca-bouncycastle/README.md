@@ -99,6 +99,12 @@ examples/maven-jca-bouncycastle/upload-to-cressida.sh
 
 The script selects the Fornax LAN HTTP endpoint and uses no authentication. It uploads `target/reports/cbom.json` under its versioned Maven PURL by default. An upload with the same identifier replaces the previous record.
 
+For [CBOMKit on the VPS](https://cbomkit.codesup.net/), export `CBOMKIT_BASIC_USERNAME` and `CBOMKIT_BASIC_PASSWORD`, then run from the project checkout root:
+
+```shell
+CBOMKIT_TARGET=vps examples/upload-cbom.sh examples/maven-jca-bouncycastle
+```
+
 For another deployment, invoke the upload goal with that deployment's runtime configuration:
 
 ```shell

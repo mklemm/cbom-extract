@@ -1,0 +1,23 @@
+cbomkit.codesup.net {
+	basic_auth {
+		import users
+	}
+
+	@backend path /api /api/* /v1/scan/*
+	handle @backend {
+		reverse_proxy cbomkit-backend:8081 {
+			header_up -Authorization
+		}
+	}
+	handle {
+		reverse_proxy cbomkit-frontend:8000 {
+			header_up -Authorization
+		}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+}

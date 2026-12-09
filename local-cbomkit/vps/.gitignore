@@ -1,0 +1,5 @@
+/.env
+/.import/
+/login
+/netrc
+/caddy/users
