@@ -7,7 +7,7 @@ plugins {
 }
 
 val repositoryUrl = "https://github.com/mklemm/cbom-extract"
-val publicationVersion = providers.gradleProperty("cbomVersion").getOrElse("0.1.0-SNAPSHOT").also {
+val publicationVersion = providers.gradleProperty("cbomVersion").getOrElse("1.0.0").also {
     require(it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*"))) { "Invalid CBOM publication version" }
 }
 val isRelease = !publicationVersion.endsWith("-SNAPSHOT", ignoreCase = true)
@@ -56,6 +56,10 @@ subprojects {
     }
     plugins.withId("maven-publish") {
         tasks.withType<Jar>().configureEach {
+            if (name == "kotlinSourcesJar") {
+                // Keep the Kotlin task from overwriting the published Gradle sources archive.
+                destinationDirectory.set(layout.buildDirectory.dir("kotlin-sources"))
+            }
             if (name in setOf("jar", "sourcesJar", "javadocJar", "publishedJavadocJar")) {
                 from(rootProject.file("LICENSE")) { into("META-INF") }
             }
@@ -63,7 +67,9 @@ subprojects {
         val publishToCentral = isRelease && project.name in libraryModules
         val documentation = if (publishToCentral) {
             apply(plugin = "org.jetbrains.dokka")
-            plugins.withId("java") { extensions.configure<JavaPluginExtension> { withSourcesJar() } }
+            plugins.withId("org.jetbrains.kotlin.jvm") {
+                extensions.configure<JavaPluginExtension> { withSourcesJar() }
+            }
             tasks.register<Jar>("publishedJavadocJar") {
                 archiveClassifier.set("javadoc")
                 from(tasks.named("dokkaGeneratePublicationHtml").map { it.outputs.files })

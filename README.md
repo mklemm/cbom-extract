@@ -41,7 +41,7 @@ Both plugins run in the build tool's JVM (Java 25 or newer is required for the s
 ./gradlew publishAllPublicationsToLocalBuildRepository
 ```
 
-This publishes the plugins, Gradle plugin marker and shared libraries to `build/repository` in this checkout, without writing to the user's Maven local repository or to any remote repository. Coordinates use group `net.codesup.cbom` and version `0.1.0-SNAPSHOT` by default (override with `-PcbomVersion=...`). Alternatively, explicitly run `./gradlew publishToMavenLocal` if you want to use your Maven local repository.
+This publishes the plugins, Gradle plugin marker and shared libraries to `build/repository` in this checkout, without writing to the user's Maven local repository or to any remote repository. Coordinates use group `net.codesup.cbom` and version `1.0.0` by default (override with `-PcbomVersion=...`). Alternatively, explicitly run `./gradlew publishToMavenLocal` if you want to use your Maven local repository.
 
 See the [release instructions](RELEASING.md) to publish the Maven plugin and shared libraries to Maven Central and the Gradle plugin to the Gradle Plugin Portal.
 
@@ -64,7 +64,7 @@ In `build.gradle.kts` of the Java or Kotlin/JVM module:
 ```kotlin
 plugins {
     java
-    id("net.codesup.cbom") version "0.1.0-SNAPSHOT"
+    id("net.codesup.cbom") version "1.0.0"
 }
 
 group = "com.example"
@@ -108,7 +108,7 @@ Add the plugin repository and plugin declaration to the consuming project's POM 
         <plugin>
             <groupId>net.codesup.cbom</groupId>
             <artifactId>cbom-extract-maven-plugin</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>1.0.0</version>
             <configuration>
                 <!-- Optional selectors for additional resolved crypto libraries:
                 <additionalApiDependencies>
@@ -129,7 +129,7 @@ mvn compile cbom:generate
 CBOMKIT_BASE_URL=https://cbomkit.example.org mvn cbom:upload
 ```
 
-The fully qualified goal names are `net.codesup.cbom:cbom-extract-maven-plugin:0.1.0-SNAPSHOT:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
+The fully qualified goal names are `net.codesup.cbom:cbom-extract-maven-plugin:1.0.0:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
 
 Both Maven examples provide `cbomkit-vps` and `cbomkit-cressida` profiles for direct use with `cbom:upload`. The upload goal accepts `cbom.upload.baseUrl`, `cbom.upload.authMode`, and `cbom.upload.allowInsecureHttp` as Maven properties. When set, they take precedence over the corresponding environment settings. The goal reads credentials from the environment.
 

@@ -18,7 +18,7 @@
         <jaxb.version>4.0.5</jaxb.version>
         <nimbus.version>10.11</nimbus.version>
         <jjwt.version>0.13.0</jjwt.version>
-        <cbom.plugin.version>0.1.0-SNAPSHOT</cbom.plugin.version>
+        <cbom.plugin.version>1.0.0</cbom.plugin.version>
         <cbom.repository.url>file://${project.basedir}/../../build/repository</cbom.repository.url>
         <cbom.cacheMode>READ_WRITE</cbom.cacheMode>
         <cbom.example.sha3.configuredBits>512</cbom.example.sha3.configuredBits>
