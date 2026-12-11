@@ -93,6 +93,8 @@ For a complete runnable Maven consumer with the generation goal bound to its lif
 
 For a focused example that produces a Quantum Safe CBOM on Cressida, see the [ML-KEM-768 Maven example](examples/maven-pqc/README.md).
 
+The [HTML-to-PDF Maven example](examples/maven-indirect-crypto/README.md) shows how the scanner finds JCA calls in a transitive dependency when the application only renders a document.
+
 Add the plugin repository and plugin declaration to the consuming project's POM (use the actual absolute repository path):
 
 ```xml
@@ -131,7 +133,7 @@ CBOMKIT_BASE_URL=https://cbomkit.example.org mvn cbom:upload
 
 The fully qualified goal names are `net.codesup.cbom:cbom-extract-maven-plugin:1.0.0:generate` and `...:upload`. Generation needs the compiled main output; invoke it after `compile` or optionally bind the `generate` goal at `process-classes` in your POM. There is no automatic upload lifecycle binding. The output defaults to `target/reports/cbom.json`, respecting custom Maven build directories. Reactor POM-only projects are skipped; each compiled module generates its own CBOM. Use `-Dcbom.skip=true` to skip an explicitly requested goal.
 
-Both Maven examples provide `cbomkit-vps` and `cbomkit-cressida` profiles for direct use with `cbom:upload`. The upload goal accepts `cbom.upload.baseUrl`, `cbom.upload.authMode`, and `cbom.upload.allowInsecureHttp` as Maven properties. When set, they take precedence over the corresponding environment settings. The goal reads credentials from the environment.
+The JCA/JCE and ML-KEM-768 Maven examples provide `cbomkit-vps` and `cbomkit-cressida` profiles for direct use with `cbom:upload`. The upload goal accepts `cbom.upload.baseUrl`, `cbom.upload.authMode`, and `cbom.upload.allowInsecureHttp` as Maven properties. When set, they take precedence over the corresponding environment settings. The goal reads credentials from the environment.
 
 ### Configuration and provenance
 

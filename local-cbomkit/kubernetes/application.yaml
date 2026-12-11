@@ -41,7 +41,7 @@ spec:
           command: [wget, -q, -T, '5', -O, /dev/null, 'http://opa:8181/health']
       containers:
         - name: backend
-          image: ghcr.io/cbomkit/cbomkit:2.4.0
+          image: registry.fornax.arpa/cbomkit/backend:inventory-ecbb2e57e@sha256:e736743c98faf8c664eb06fe5502f3c85dec15ab789eafc282336b5309f07cb8
           ports:
             - name: http
               containerPort: 8081
@@ -117,7 +117,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: frontend
-          image: ghcr.io/cbomkit/cbomkit-frontend:2.4.0
+          image: registry.fornax.arpa/cbomkit/frontend:inventory-ecbb2e57e@sha256:b3080776f6ef42eeb0b1dc5429072feea7a13b78ffadc77f3ae8f134cb78b42f
           ports:
             - name: http
               containerPort: 8000

@@ -73,6 +73,12 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
         val jackson = libraries.single { it.path("purl").asText().startsWith("pkg:maven/com.fasterxml.jackson.core/jackson-databind@") }
         assertTrue(jackson.path("bom-ref").asText() in dependenciesOf(byPurl.getValue("pkg:maven/io.jsonwebtoken/jjwt-jackson@0.13.0")))
 
+        val codec = libraries.single { it.path("purl").asText().startsWith("pkg:maven/commons-codec/commons-codec@") }
+        val codecRef = codec.path("bom-ref").asText()
+        assertTrue(codecRef in dependenciesOf(byPurl.getValue("pkg:maven/org.apache.santuario/xmlsec@4.0.4")))
+        assertFalse(codecRef in dependenciesOf(application), "Commons Codec must remain a transitive dependency")
+        verifyTransitiveDigest(codecRef)
+
         val occurrences = (findings + unclassified).map { it.path("occurrence") }
         val clientIds = occurrences.filter { it.path("origin").asText() == "CLIENT_REFERENCE" }
             .map { it.path("id").asText() }.toSet()
@@ -92,6 +98,30 @@ internal class MavenExampleCbomAssertions(private val file: Path, private val rs
         })
         assertFalse(diagnostics.any { it.path("code").asText() == "CONTEXT_ANALYSIS_INCOMPLETE" },
             diagnostics.filter { it.path("code").asText() == "CONTEXT_ANALYSIS_INCOMPLETE" }.toString())
+    }
+
+    private fun verifyTransitiveDigest(codecRef: String) {
+        val contextualDigestCalls = findings.filter {
+            val inv = invocation(it)
+            inv.at("/caller/owner").asText() == "org/apache/commons/codec/digest/DigestUtils" &&
+                inv.at("/invoked/owner").asText() == MESSAGE_DIGEST &&
+                inv.at("/context/root/name").asText() == "contextualDemo"
+        }
+        val factory = contextualDigestCalls.single {
+            invocation(it).at("/caller/name").asText() == "getMessageDigest" &&
+                invocation(it).at("/invoked/name").asText() == "getInstance"
+        }
+        val digest = contextualDigestCalls.single {
+            invocation(it).at("/caller/name").asText() == "sha3_224" &&
+                invocation(it).at("/invoked/name").asText() == "digest"
+        }
+        for (finding in listOf(factory, digest)) {
+            known(finding, "SHA3-224")
+            assertDeclaredContext(finding)
+            assertEquals(codecRef, finding.at("/occurrence/artifactRef").asText())
+            assertEquals("CLIENT_REFERENCE", finding.at("/occurrence/origin").asText())
+        }
+        assertEquals("SHA3-224", argument(factory).at("/evidence/value/value").asText())
     }
 
     private fun verifyJca() {

@@ -40,6 +40,12 @@ mvn -f examples/maven-jca-bouncycastle/pom.xml exec:java
 | `ExternalConfigurationExamples.rsaFromPropertiesFile` | RSA is known; key size 2048 from `crypto-example.properties` is a conditional parameter |
 | `ExternalConfigurationExamples.sha3FromSystemProperty` | Explicit analysis input 512 bits yields a partial SHA3-512 candidate (runtime overrides remain possible) |
 
+### Cryptography in a transitive dependency
+
+Maven resolves Commons Codec through the dependency chain `maven-jca-bouncycastle → xmlsec → commons-codec`. The example POM declares Santuario `xmlsec` directly. `CryptoExample.contextualDemo` calls `DigestUtils.sha3_224(byte[])` from the transitive JAR.
+
+After running `process-classes`, look for `SHA3-224` in `target/reports/cbom.json`. The finding identifies `DigestUtils.getMessageDigest` as the caller of `MessageDigest.getInstance` and links the occurrence to `pkg:maven/commons-codec/commons-codec@1.18.0`. The digest operation in `DigestUtils.sha3_224` also resolves to `SHA3-224`. Running the optional demo prints a digest length of 28 bytes.
+
 ### Phase 9: additional API rule packs
 
 | Class/method | Example evidence |

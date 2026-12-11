@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>net.codesup.cbom.examples</groupId>
+    <artifactId>maven-indirect-crypto</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>CBOM Example - HTML to PDF</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>21</maven.compiler.release>
+        <cbom.plugin.version>1.0.0</cbom.plugin.version>
+        <cbom.repository.url>file://${project.basedir}/../../build/repository</cbom.repository.url>
+    </properties>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>cbom-extract-local</id>
+            <url>${cbom.repository.url}</url>
+        </pluginRepository>
+    </pluginRepositories>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>1.2.4</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+            </plugin>
+            <plugin>
+                <groupId>net.codesup.cbom</groupId>
+                <artifactId>cbom-extract-maven-plugin</artifactId>
+                <version>${cbom.plugin.version}</version>
+                <configuration>
+                    <traceJdkBodies>false</traceJdkBodies>
+                    <!-- The classpath scan finds the call site. A bounded analysis of the writer resolves the digest. -->
+                    <interprocedural>true</interprocedural>
+                    <entryPoints>
+                        <entryPoint>org.apache.pdfbox.pdfwriter.COSWriter#write(Lorg/apache/pdfbox/pdmodel/PDDocument;Lorg/apache/pdfbox/pdmodel/interactive/digitalsignature/SignatureInterface;)V</entryPoint>
+                    </entryPoints>
+                    <interproceduralMaxDepth>1</interproceduralMaxDepth>
+                </configuration>
+                <executions>
+                    <execution>
+                        <phase>process-classes</phase>
+                        <goals><goal>generate</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.1.0</version>
+                <configuration>
+                    <mainClass>net.codesup.cbom.examples.RenderPdf</mainClass>
+                    <arguments><argument>${project.build.directory}/example.pdf</argument></arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

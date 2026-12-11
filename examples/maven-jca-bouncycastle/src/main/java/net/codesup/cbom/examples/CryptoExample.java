@@ -1,5 +1,7 @@
 package net.codesup.cbom.examples;
 
+import org.apache.commons.codec.digest.DigestUtils;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
@@ -34,6 +36,8 @@ public final class CryptoExample {
         System.out.println("RSA signature verified: " + JcaExamples.rsaSignAndVerify(message));
         System.out.println("Contextual SHA-384 digest length: " + JcaExamples.sha384ViaHelper(message).length);
         System.out.println("Contextual SHA-512 digest length: " + JcaExamples.sha512ViaHelper(message).length);
+        // Santuario brings Commons Codec onto the classpath as a transitive dependency.
+        System.out.println("Transitive Commons Codec SHA3-224 digest length: " + DigestUtils.sha3_224(message).length);
         System.out.println("BC SHA3-256 digest length: " + BouncyCastleExamples.sha3_256(message).length);
         System.out.println("BC HMAC length: " + BouncyCastleExamples.hmacSha256(message).length);
         System.out.println("RSA from properties file: " + ExternalConfigurationExamples.rsaFromPropertiesFile().getPublic().getAlgorithm());

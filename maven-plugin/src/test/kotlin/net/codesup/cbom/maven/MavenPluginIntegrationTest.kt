@@ -1,10 +1,13 @@
 package net.codesup.cbom.maven
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import net.codesup.cbom.export.CbomProperties
 import net.codesup.cbom.integration.fixture.BuildAdapterFixture
 import net.codesup.cbom.integration.fixture.BuildAdapterFixture.Companion.Coordinate
 import net.codesup.cbom.integration.fixture.MockUpload
 import net.codesup.cbom.integration.fixture.assertEquivalentRegeneratedCbom
+import org.cyclonedx.Version
+import org.cyclonedx.parsers.JsonParser
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -43,7 +46,8 @@ class MavenPluginIntegrationTest {
         val resource = project.resolve("target/classes/crypto-example.properties")
         assertTrue(Files.readString(resource).contains("rsa.key.bits=2048"))
         MavenExampleCbomAssertions(file).verify()
-        val demonstration = runExample(project)
+        val demonstration = runExample(project, "net.codesup.cbom.examples.CryptoExample")
+        assertTrue(demonstration.contains("Transitive Commons Codec SHA3-224 digest length: 28"), demonstration)
         assertTrue(demonstration.contains("Santuario StAX XML signature verified: true"), demonstration)
         assertTrue(demonstration.contains("Santuario StAX XML encryption round trip: true"), demonstration)
         assertTrue(demonstration.contains("JDK XML signature verified: true"), demonstration)
@@ -98,6 +102,72 @@ class MavenPluginIntegrationTest {
             server.assertUploaded(file, "Basic $authorization")
             assertContentEquals(bypassed, Files.readAllBytes(file))
         }
+    }
+
+    @Test
+    fun `rendering example finds JCA usage in transitive PDFBox bytecode`(@TempDir temp: Path) {
+        val executable = mavenExecutable()
+        assumeTrue(executable != null, "Maven executable required for offline CLI integration test")
+        val version = System.getProperty("cbom.maven.version")
+        val repository = Files.createDirectory(temp.resolve("repository"))
+        stagePlugin(repository, version)
+        stageExampleArtifacts(repository, "pdfExample")
+        stageExternalPlugin(repository, "cbom.maven.exampleCompiler", "maven-compiler-plugin")
+        stageExternalPlugin(repository, "cbom.maven.exampleResources", "maven-resources-plugin")
+        val settings = Files.writeString(temp.resolve("settings.xml"), "<settings/>")
+        val project = copyExample(temp.resolve("example"), "pdfExample")
+        runMaven(requireNotNull(executable), project, repository, settings,
+            listOf("-Dcbom.plugin.version=$version", "-Dcbom.repository.url=${repository.toUri()}", "process-classes"))
+
+        val pdf = project.resolve("target/example.pdf")
+        assertFalse(Files.exists(pdf), "CBOM generation should work before rendering a PDF")
+        val json = Files.readString(project.resolve("target/reports/cbom.json"))
+        val errors = JsonParser().validate(json, Version.VERSION_17)
+        assertTrue(errors.isEmpty(), "Invalid example CycloneDX CBOM: $errors")
+        val mapper = ObjectMapper()
+        val bom = mapper.readTree(json)
+        fun componentRef(purl: String) = bom.path("components").single { it.path("purl").asText() == purl }.path("bom-ref").asText()
+        fun dependenciesOf(ref: String) = bom.path("dependencies").single { it.path("ref").asText() == ref }
+            .path("dependsOn").map { it.asText() }
+        val app = bom.at("/metadata/component/bom-ref").asText()
+        val renderer = componentRef("pkg:maven/io.github.openhtmltopdf/openhtmltopdf-pdfbox@1.2.4")
+        val pdfBox = componentRef("pkg:maven/org.apache.pdfbox/pdfbox@3.0.8")
+        assertEquals(listOf(renderer), dependenciesOf(app))
+        assertTrue(pdfBox in dependenciesOf(renderer))
+
+        val evidence = bom.path("properties").filter {
+            it.path("name").asText() in setOf(CbomProperties.FINDING, CbomProperties.UNCLASSIFIED)
+        }.map { mapper.readTree(it.path("value").asText()) }
+        assertFalse(evidence.any { it.at("/occurrence/artifactRef").asText() == app })
+        val writer = "org/apache/pdfbox/pdfwriter/COSWriter"
+        val writerCalls = evidence.filter {
+            val invocation = it.at("/occurrence/invocation")
+            invocation.at("/caller/owner").asText() == writer && invocation.at("/caller/name").asText() == "write" &&
+                invocation.at("/invoked/owner").asText() == "java/security/MessageDigest"
+        }
+        val factoryCalls = writerCalls.filter { it.at("/occurrence/invocation/invoked/name").asText() == "getInstance" }
+        val baselineFactory = factoryCalls.single { it.at("/occurrence/invocation/context").isNull }
+        assertEquals(pdfBox, baselineFactory.at("/occurrence/artifactRef").asText())
+        val factory = factoryCalls.single { it.at("/occurrence/invocation/context/root/owner").asText() == writer }
+        assertEquals(pdfBox, factory.at("/occurrence/artifactRef").asText())
+        assertEquals("DECLARED_ENTRYPOINT", factory.at("/occurrence/invocation/context/rootKind").asText())
+        assertEquals("SHA-256", factory.at("/occurrence/invocation/arguments/0/evidence/value/value").asText())
+        assertEquals("KNOWN", factory.at("/algorithm/status").asText())
+        val algorithmRef = factory.at("/algorithm/algorithmRefs").single().asText()
+        val asset = bom.path("components").single { it.path("bom-ref").asText() == algorithmRef }
+        assertEquals("cryptographic-asset", asset.path("type").asText())
+        assertEquals("SHA-256", asset.path("name").asText())
+        assertTrue(writerCalls.any {
+            it.at("/occurrence/invocation/invoked/name").asText() == "digest" &&
+                it.at("/occurrence/artifactRef").asText() == pdfBox &&
+                it.at("/algorithm/status").asText() == "KNOWN" &&
+                it.at("/algorithm/algorithmRefs").any { ref -> ref.asText() == algorithmRef }
+        })
+
+        runExample(project, "net.codesup.cbom.examples.RenderPdf", "pdfExample", listOf(pdf.toString()))
+        val document = Files.readString(pdf, Charsets.ISO_8859_1)
+        assertTrue(document.startsWith("%PDF-"))
+        assertContains(document, Regex("""/ID\s*\[\s*[<(]"""))
     }
 
     @Test
@@ -214,8 +284,8 @@ class MavenPluginIntegrationTest {
             assertTrue(upload.contains("<name>$parameter</name>"))
     }
 
-    private fun copyExample(destination: Path): Path {
-        val source = Path.of(System.getProperty("cbom.maven.example"))
+    private fun copyExample(destination: Path, fixture: String = "example"): Path {
+        val source = Path.of(System.getProperty("cbom.maven.$fixture"))
         Files.createDirectories(destination)
         Files.copy(source.resolve("pom.xml"), destination.resolve("pom.xml"))
         Files.walk(source.resolve("src")).use { paths ->
@@ -263,10 +333,10 @@ class MavenPluginIntegrationTest {
             Path.of(System.getProperty("cbom.maven.jar"))), runtime.map { it.coordinate }, "maven-plugin")
     }
 
-    private fun stageExampleArtifacts(repository: Path) {
-        val artifacts = resolvedArtifacts("cbom.maven.exampleRuntime")
+    private fun stageExampleArtifacts(repository: Path, fixture: String = "example") {
+        val artifacts = resolvedArtifacts("cbom.maven.${fixture}Runtime")
         val included = artifacts.map { it.coordinate }.toSet()
-        val edges = System.getProperty("cbom.maven.exampleRuntimeEdges").lineSequence().filter { it.isNotBlank() }.map { line ->
+        val edges = System.getProperty("cbom.maven.${fixture}RuntimeEdges").lineSequence().filter { it.isNotBlank() }.map { line ->
             val fields = line.split('\t')
             assertEquals(6, fields.size)
             Coordinate(fields[0], fields[1], fields[2]) to Coordinate(fields[3], fields[4], fields[5])
@@ -284,12 +354,12 @@ class MavenPluginIntegrationTest {
     }
 
     /** Execute the Maven-compiled example with the same isolated fixture runtime artifacts. */
-    private fun runExample(project: Path): String {
+    private fun runExample(project: Path, mainClass: String, fixture: String = "example", arguments: List<String> = emptyList()): String {
         val java = Path.of(System.getProperty("java.home"), "bin", if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java")
-        val classpath = (listOf(project.resolve("target/classes")) + resolvedArtifacts("cbom.maven.exampleRuntime").map { it.jar })
+        val classpath = (listOf(project.resolve("target/classes")) + resolvedArtifacts("cbom.maven.${fixture}Runtime").map { it.jar })
             .joinToString(File.pathSeparator)
         val outputFile = Files.createTempFile(project, "example-", ".log")
-        val process = ProcessBuilder(java.toString(), "-cp", classpath, "net.codesup.cbom.examples.CryptoExample")
+        val process = ProcessBuilder(listOf(java.toString(), "-cp", classpath, mainClass) + arguments)
             .directory(project.toFile()).redirectErrorStream(true).redirectOutput(outputFile.toFile()).start()
         if (!process.waitFor(90, TimeUnit.SECONDS)) {
             process.destroyForcibly()

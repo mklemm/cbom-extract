@@ -21,6 +21,7 @@ fun fixtureConfiguration(name: String) = configurations.create(name) {
     }
 }
 val exampleRuntime = fixtureConfiguration("exampleRuntime")
+val pdfExampleRuntime = fixtureConfiguration("pdfExampleRuntime")
 val exampleCompiler = fixtureConfiguration("exampleCompiler")
 val exampleResources = fixtureConfiguration("exampleResources")
 
@@ -46,6 +47,7 @@ dependencies {
     add(exampleRuntime.name, libs.jjwt.api)
     add(exampleRuntime.name, libs.jjwt.impl)
     add(exampleRuntime.name, libs.jjwt.jackson)
+    add(pdfExampleRuntime.name, libs.openhtmltopdf.pdfbox)
     add(exampleCompiler.name, libs.maven.compiler.plugin)
     add(exampleResources.name, libs.maven.resources.plugin)
 }
@@ -86,6 +88,12 @@ abstract class MavenFixtureArguments : CommandLineArgumentProvider {
     abstract val exampleRuntimeArtifacts: ListProperty<String>
     @get:Input
     abstract val exampleRuntimeEdges: ListProperty<String>
+    @get:Internal
+    abstract val pdfExampleDirectory: DirectoryProperty
+    @get:Input
+    abstract val pdfExampleRuntimeArtifacts: ListProperty<String>
+    @get:Input
+    abstract val pdfExampleRuntimeEdges: ListProperty<String>
     @get:Input
     abstract val exampleCompilerArtifacts: ListProperty<String>
     @get:Input
@@ -99,6 +107,9 @@ abstract class MavenFixtureArguments : CommandLineArgumentProvider {
         "-Dcbom.maven.example=${exampleDirectory.get().asFile.absolutePath}",
         "-Dcbom.maven.exampleRuntime=${exampleRuntimeArtifacts.get().joinToString("\n")}",
         "-Dcbom.maven.exampleRuntimeEdges=${exampleRuntimeEdges.get().joinToString("\n")}",
+        "-Dcbom.maven.pdfExample=${pdfExampleDirectory.get().asFile.absolutePath}",
+        "-Dcbom.maven.pdfExampleRuntime=${pdfExampleRuntimeArtifacts.get().joinToString("\n")}",
+        "-Dcbom.maven.pdfExampleRuntimeEdges=${pdfExampleRuntimeEdges.get().joinToString("\n")}",
         "-Dcbom.maven.exampleCompiler=${exampleCompilerArtifacts.get().joinToString("\n")}",
         "-Dcbom.maven.exampleResources=${exampleResourcesArtifacts.get().joinToString("\n")}",
     )
@@ -138,6 +149,7 @@ tasks.test {
     val runtime = configurations.runtimeClasspath.get()
     val pomTask = tasks.named<GenerateMavenPom>("generatePomFileForMavenJavaPublication")
     val example = rootProject.layout.projectDirectory.dir("examples/maven-jca-bouncycastle")
+    val pdfExample = rootProject.layout.projectDirectory.dir("examples/maven-indirect-crypto")
     dependsOn(pomTask)
     jvmArgumentProviders.add(objects.newInstance<MavenFixtureArguments>().apply {
         this.runtime.from(runtime)
@@ -145,12 +157,15 @@ tasks.test {
         pluginJar.set(tasks.jar.flatMap { it.archiveFile })
         pluginPom.set(layout.buildDirectory.file("publications/mavenJava/pom-default.xml"))
         exampleDirectory.set(example)
-        exampleFiles.from(project.fileTree(example.asFile) {
-            include("pom.xml", "src/**")
+        pdfExampleDirectory.set(pdfExample)
+        exampleFiles.from(listOf(example, pdfExample).map { directory ->
+            project.fileTree(directory.asFile) { include("pom.xml", "src/**") }
         })
-        exampleDependencies.from(exampleRuntime, exampleCompiler, exampleResources)
+        exampleDependencies.from(exampleRuntime, pdfExampleRuntime, exampleCompiler, exampleResources)
         exampleRuntimeArtifacts.set(exampleRuntime.incoming.artifacts.resolvedArtifacts.map { MavenFixtureArguments.externalRecords(it) })
         exampleRuntimeEdges.set(exampleRuntime.incoming.resolutionResult.rootComponent.map { MavenFixtureArguments.externalEdges(it) })
+        pdfExampleRuntimeArtifacts.set(pdfExampleRuntime.incoming.artifacts.resolvedArtifacts.map { MavenFixtureArguments.externalRecords(it) })
+        pdfExampleRuntimeEdges.set(pdfExampleRuntime.incoming.resolutionResult.rootComponent.map { MavenFixtureArguments.externalEdges(it) })
         exampleCompilerArtifacts.set(exampleCompiler.incoming.artifacts.resolvedArtifacts.map { MavenFixtureArguments.externalRecords(it) })
         exampleResourcesArtifacts.set(exampleResources.incoming.artifacts.resolvedArtifacts.map { MavenFixtureArguments.externalRecords(it) })
         artifacts.set(runtime.incoming.artifacts.resolvedArtifacts.map { resolved ->
